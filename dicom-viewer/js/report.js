@@ -72,6 +72,21 @@
 
   function key(studyUid) { return PREFIX + studyUid; }
 
+  /**
+   * A timestamp a reader in another country can rely on.
+   *
+   * These were `new Date(x).toLocaleString()`, which renders differently in
+   * every browser for the same instant in the same file, and carries no time
+   * zone at all — so a report signed at 23:40 in Delhi and read at 19:10 in
+   * London looked as though it had been read before it was written. The
+   * stored value stays ISO-8601 UTC, which is the right thing to store; only
+   * the display of it changes.
+   */
+  function stamp(iso, opts) {
+    if (global.CTLocale) return global.CTLocale.formatStamp(iso, opts);
+    return new Date(iso).toISOString();
+  }
+
   function empty() {
     var out = {
       version: VERSION,
@@ -522,7 +537,7 @@
    * `header` carries the study identity; sections with no text are omitted
    * rather than printed as empty headings.
    */
-  function format(header, data) {
+  function format(header, data, opts) {
     var lines = [];
     (header || []).forEach(function (row) {
       if (row[1]) lines.push(row[0] + ": " + row[1]);
@@ -558,7 +573,7 @@
     if (isSigned(data) && data.status === "final") {
       lines.push("Reported by: " + data.signedBy);
       if (data.signedAt) {
-        lines.push("Signed: " + new Date(data.signedAt).toLocaleString());
+        lines.push("Signed: " + stamp(data.signedAt, { seconds: true }));
       }
       // Said in the exported text as well as on screen, because the export
       // is what leaves the building and gets read by someone who never saw
@@ -571,15 +586,23 @@
       lines.push("AMENDMENT HISTORY");
       data.revisions.slice().reverse().forEach(function (h) {
         lines.push("  v" + h.rev + " — " + (h.signedBy || "unsigned") +
-          (h.signedAt ? ", " + new Date(h.signedAt).toLocaleString() : "") +
+          (h.signedAt ? ", " + stamp(h.signedAt) : "") +
           " (superseded)");
       });
     }
-    if (data.updated) lines.push("Last edited: " + new Date(data.updated).toLocaleString());
+    if (data.updated) lines.push("Last edited: " + stamp(data.updated));
 
     if (data.credits && data.credits.length) {
       lines.push("");
       data.credits.forEach(function (c) { lines.push(c); });
+    }
+    /* One line, in every export, saying what produced it. The export is what
+       leaves the building and is read by someone who never saw the viewer,
+       so the one thing they cannot work out for themselves travels with it.
+       The full statement is in the viewer under More -> Help. */
+    if (global.CTLocale && opts && opts.build !== undefined) {
+      lines.push("");
+      lines.push(global.CTLocale.intendedUseFooter(opts.build));
     }
     return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
   }

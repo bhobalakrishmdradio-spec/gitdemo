@@ -14,6 +14,7 @@
   var MEAS = window.CTMeasure;
   var CODECS = window.CTCodecs;
   var FILTERS = window.CTFilters;
+  var LOC = window.CTLocale;
   var REPORT = window.CTReport;
   var TPL = window.CTTemplates;
 
@@ -48,6 +49,14 @@
                "windowMenu", "moreMenu", "layoutMenu", "stackMenu",
                "compareMenu", "syncMenu"];
   var MPR_PLANES = ["axial", "coronal", "sagittal"];
+
+  /*
+   * The build, set by hand at each release. There is no build system here to
+   * stamp one in, so this is it: a date, changed when the files change. The
+   * About panel and the exported report quote it verbatim, and say "build not
+   * stated" rather than invent one if it is ever left empty.
+   */
+  var BUILD = "2026-12-29";
 
   /**
    * A dictionary with no prototype, for anything keyed by untrusted text.
@@ -1027,10 +1036,14 @@
     if (!pn) return "";
     return pn.split("^").filter(function (s) { return s.length > 0; }).join(" ").trim() || pn;
   }
-  function formatDicomDate(d) {
-    if (!d || d.length < 8) return d || "";
-    return d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8);
-  }
+  /*
+   * Delegated to js/localise.js, which parses rather than slices. This used
+   * to return "" for anything shorter than eight characters — so a study
+   * dated "2026" or "202604" showed no date at all — and it sliced blindly,
+   * so a corrupt "20261345" was displayed as the date "2026-13-45". Both now
+   * come back as what the file actually says.
+   */
+  function formatDicomDate(d) { return LOC.formatDate(d); }
 
   /**
    * Whether this instance's rescaled values can honestly be called
@@ -5316,7 +5329,9 @@
     // Age as recorded (e.g. "058Y") is the age at the study, which is what a
     // reader wants; a birth date would have to be subtracted from a study
     // date that may be absent, so it is only the fallback.
-    var age = (inst.patientAge || "").replace(/^0+/, "");
+    // "018M" used to become "18M", which reads as eighteen minutes as easily
+    // as eighteen months, and "000Y" became a bare "Y".
+    var age = LOC.formatAge(inst.patientAge);
     if (age) bits.push(age);
     else if (inst.patientBirthDate) bits.push("DOB " + formatDicomDate(inst.patientBirthDate));
     if (inst.patientSex) bits.push(inst.patientSex);
@@ -5408,14 +5423,14 @@
       ["x00100010", "Patient Name", formatPersonName],
       ["x00100020", "Patient ID"],
       ["x00100040", "Patient Sex"],
-      ["x00101010", "Patient Age"],
+      ["x00101010", "Patient Age", function (v) { return LOC.formatAge(v); }],
     ]],
     ["Study", [
       ["x0020000d", "Study Instance UID"],
       ["x00080020", "Study Date", formatDicomDate],
       ["x00081030", "Study Description"],
       ["x00080050", "Accession Number"],
-      ["x00080030", "Study Time"],
+      ["x00080030", "Study Time", function (v) { return LOC.formatTime(v); }],
       ["x00080080", "Institution Name"],
       ["x00080090", "Referring Physician"],
       ["x00081010", "Station Name"],
@@ -6473,7 +6488,7 @@
       revs.map(function (r) {
         return '<div class="meta-row"><span class="meta-key">v' + r.rev + "</span>" +
           '<span class="meta-val">' + escapeHtml(r.signedBy || "unsigned") +
-          (r.signedAt ? "  ·  " + escapeHtml(new Date(r.signedAt).toLocaleString()) : "") +
+          (r.signedAt ? "  ·  " + escapeHtml(LOC.formatStamp(r.signedAt)) : "") +
           '  <button class="rev-view" data-rev="' + r.rev + '">Read</button></span></div>';
       }).join("");
   }
@@ -6779,7 +6794,8 @@
 
   function reportText() {
     readReportFields();
-    return REPORT.format(reportHeaderRows(), state.report || REPORT.empty());
+    return REPORT.format(reportHeaderRows(), state.report || REPORT.empty(),
+      { build: BUILD });
   }
 
   function setReportPanel(open) {
@@ -7097,6 +7113,8 @@
         showToolsContext("info");
       } else if (what === "shortcuts") {
         openShortcutHelp();
+      } else if (what === "about") {
+        openAbout();
       }
       syncMoreMenu();
     }, { onOpen: syncMoreMenu });
@@ -8202,6 +8220,29 @@
    * that would have to be kept in step with it. The heading says what is
    * being shown, and the text goes in as text.
    */
+  /* Shown once per browser profile, and from ⋯ More → Help afterwards. */
+  var ABOUT_SEEN_KEY = "ctconsole.aboutSeen";
+
+  /**
+   * What this viewer is and is not.
+   *
+   * The text lives in js/localise.js as structured data, so the panel, a
+   * screenshot footer and the exported report are three renderings of one
+   * set of words rather than three copies that drift apart. It is shown
+   * unprompted the first time the viewer is opened in a browser profile,
+   * because the limits of a tool are worth more before it has been used to
+   * read something than after.
+   */
+  function openAbout() {
+    openTextDialog(LOC.intendedUse(BUILD).title, LOC.intendedUseText(BUILD));
+    try { window.localStorage.setItem(ABOUT_SEEN_KEY, "1"); } catch (err) { /* blocked */ }
+  }
+
+  function aboutSeen() {
+    try { return window.localStorage.getItem(ABOUT_SEEN_KEY) === "1"; }
+    catch (err) { return true; }        // storage blocked: do not nag on every load
+  }
+
   function openTextDialog(title, text) {
     if (!dom.helpModal) return;
     closeMenus();
@@ -8800,7 +8841,7 @@
     rows += metaSection("Patient");
     row("Name", formatPersonName(str(ds, "x00100010", "")));
     row("ID", str(ds, "x00100020", ""));
-    row("Age / sex", [(inst.patientAge || "").replace(/^0+/, ""), inst.patientSex]
+    row("Age / sex", [LOC.formatAge(inst.patientAge), inst.patientSex]
       .filter(Boolean).join("  ") ||
       (inst.patientBirthDate ? "born " + formatDicomDate(inst.patientBirthDate) : ""));
 
@@ -8982,6 +9023,13 @@
     syncMoreMenu();
     syncToolControls();
     syncCompareMenu();
+
+    /* The limits of a tool are worth more before it has been used to read
+       something than after, so the first time this viewer is opened in a
+       browser profile it says what it is and is not, unprompted. Once. */
+    if (!aboutSeen()) {
+      afterPaint(function () { openAbout(); });
+    }
     updateFocusStatus();
     updateWLInputs();
     updateBoneStatus();
@@ -9054,6 +9102,9 @@
     toolContext: toolContext,
     skipSummary: skipSummary,
     renderStudyInfo: renderStudyInfo,
+    BUILD: BUILD,
+    openAbout: openAbout,
+    aboutSeen: aboutSeen,
     setColourMap: setColourMap,
     setDisplayFilter: setDisplayFilter,
     colourMapLabel: colourMapLabel,

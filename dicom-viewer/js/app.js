@@ -15,6 +15,7 @@
   var CODECS = window.CTCodecs;
   var FILTERS = window.CTFilters;
   var TRACK = window.CTTracker;
+  var PDF = window.CTPdf;
   var LOC = window.CTLocale;
   var REPORT = window.CTReport;
   var TPL = window.CTTemplates;
@@ -476,9 +477,11 @@
     reportStudyUid: null,
     report: null,
     reportSaveFailed: false,
+    reportClobberWarned: false,  // said once, not on every keystroke
     // Signing with warnings outstanding takes two presses; this is the
     // first one, and it lapses.
     signArmed: false,
+    signArmedOn: null,   // which study, and which text, press 1 consented to
     signArmTimer: null,      // storage refused the last write
   };
 
@@ -5218,7 +5221,7 @@
       return showToast("No study open, so there is no report to add to.", true);
     }
     if (state.report.status === "final") {
-      return showToast("This report is marked final. Reopen it first.", true);
+      return showToast("This report is signed. Press Amend report to change it.", true);
     }
     var lines = measurementLines();
     if (!lines.length) {
@@ -6462,6 +6465,24 @@
   function flushReport() {
     if (!state.reportStudyUid || !state.report) return;
     readReportFields();
+
+    /*
+     * Read before writing. Another tab of this browser may hold the same
+     * study, and a tab that opened before a report was signed is holding a
+     * blank bound to it — closing that tab used to delete the signed report
+     * outright. REPORT.mayReplace refuses only that case: a write from a
+     * report with no signature and no history, over one that has them.
+     */
+    var guard = REPORT.mayReplace(REPORT.load(state.reportStudyUid), state.report);
+    if (!guard.ok) {
+      if (!state.reportClobberWarned) {
+        state.reportClobberWarned = true;
+        showToast(guard.why, true);
+      }
+      return;
+    }
+    state.reportClobberWarned = false;
+
     if (REPORT.isEmpty(state.report)) {
       REPORT.remove(state.reportStudyUid);
       state.reportSaveFailed = false;
@@ -6572,11 +6593,21 @@
   /** The advisor's list for the report as it stands right now. */
   function currentAdvice() {
     if (!state.reportStudyUid || !state.report) return [];
-    return REPORT.advise(state.report, {
-      // How many measurements exist in the study the report is bound to, so
-      // the advisor can tell a quoted measurement from a vanished one.
-      measurements: state.measurements.length,
-    });
+    /*
+     * How many measurements exist in the study the report is bound to.
+     *
+     * The comment said this; the code passed state.measurements.length,
+     * which accumulates across every series and study loaded this session.
+     * So a measurement made on another patient silenced the check on this
+     * one — exactly the case the check exists for, and the one where a size
+     * typed from somewhere else is most likely.
+     */
+    var uid = state.reportStudyUid;
+    var inStudy = state.measurements.filter(function (m) {
+      var group = state.seriesMap[m.seriesUid];
+      return group && group.studyUID === uid;
+    }).length;
+    return REPORT.advise(state.report, { measurements: inStudy });
   }
 
   function renderAdvice() {
@@ -6632,7 +6663,14 @@
           '<span class="meta-val">' + escapeHtml(r.signedBy || "unsigned") +
           (r.signedAt ? "  ·  " + escapeHtml(LOC.formatStamp(r.signedAt)) : "") +
           '  <button class="rev-view" data-rev="' + r.rev + '">Read</button></span></div>';
-      }).join("");
+      }).join("") +
+      // A dropped revision is disclosed rather than simply absent: a history
+      // that silently loses its oldest entry reads as a complete one.
+      (revs.length >= REPORT.MAX_HISTORY
+        ? '<p class="hint-text">Only the most recent ' + REPORT.MAX_HISTORY +
+          " superseded revisions are kept. Older ones have been dropped." +
+          "</p>"
+        : "");
   }
 
   /** Show one superseded revision, read-only, in a dialog. */
@@ -6671,8 +6709,33 @@
     var name = dom.reportSigner ? (dom.reportSigner.value || "").trim() : "";
     var advice = currentAdvice();
     var warns = REPORT.warningCount(advice);
+
+    /*
+     * The arming has to belong to what it armed on.
+     *
+     * state.signArmed used to be a bare boolean cleared only by a signature
+     * or a 20-second timer, so a first press could consent to one report and
+     * a second press sign a different one. Both routes were reproduced:
+     * press once on study A, switch patient, and ONE press signed study B
+     * over warnings never shown; or press once, insert a template — which
+     * replaces the whole body with unread boilerplate — and the second press
+     * signed it without re-showing the three new warnings. That second case
+     * is the exact hazard this panel exists to warn about.
+     *
+     * So the arming records the study and a fingerprint of the text it was
+     * shown against, and a press that does not match re-arms from scratch
+     * rather than completing a decision taken about something else.
+     */
+    var armKey = state.reportStudyUid + "|" + REPORT.SECTIONS.map(function (sec) {
+      return String(data[sec.key] || "");
+    }).join("\u0000");
+    if (state.signArmed && state.signArmedOn !== armKey) {
+      state.signArmed = false;
+    }
+
     if (warns && !state.signArmed) {
       state.signArmed = true;
+      state.signArmedOn = armKey;
       renderAdvice();
       if (state.signArmTimer) clearTimeout(state.signArmTimer);
       // The arming lapses, so a press minutes later is not treated as the
@@ -6747,6 +6810,7 @@
      ["reportFinalBtn", bound, "Sign the report, or amend a signed one"],
      ["reportCopyBtn", bound, "Copy the report text"],
      ["reportDownloadBtn", bound, "Download the report as a .txt file"],
+     ["reportPdfBtn", bound, "Download the report as a PDF"],
      ["reportClearBtn", bound, "Delete this study's draft"]]
       .forEach(function (row) {
         var el = byId(row[0]);
@@ -6794,7 +6858,7 @@
   /** Attach the active pane as a key image, with what it is showing. */
   function captureKeyImage() {
     if (!state.reportStudyUid) return showToast("Open a study first.", true);
-    if (state.report.status === "final") return showToast("This report is marked final.", true);
+    if (state.report.status === "final") return showToast("This report is signed. Press Amend report to attach a key image.", true);
     var i = state.activeCell;
     var cell = state.cells[i], rec = cellEls[i];
     if (!cell || !rec || !rec.canvas) return;
@@ -6870,7 +6934,7 @@
       return false;
     }
     if (state.report.status === "final") {
-      showToast("This report is marked final. Reopen it first.", true);
+      showToast("This report is signed. Press Amend report to change it.", true);
       return false;
     }
     readReportFields();
@@ -6932,6 +6996,38 @@
   /** How many placeholders remain; used by the finalise guard. */
   function openPlaceholders() {
     return TPL.placeholders(state.report || REPORT.empty(), REPORT.SECTIONS);
+  }
+
+  /**
+   * The report as the PDF writer wants it.
+   *
+   * Everything here is already assembled for the text export; the PDF is a
+   * second rendering of the same record, not a second source of truth for
+   * it. The paper size comes from the locale module's default rather than
+   * from a hardcoded A4, so a reader on Letter gets Letter.
+   */
+  function reportPdfDoc() {
+    readReportFields();
+    var data = state.report || REPORT.empty();
+    return {
+      pageSize: LOC.DEFAULT_PAPER,
+      title: "Radiology report",
+      header: reportHeaderRows(),
+      sections: REPORT.SECTIONS.map(function (sec) {
+        return { heading: sec.label, body: data[sec.key] || "" };
+      }),
+      images: data.keyImages || [],
+      placeholders: openPlaceholders(),
+      status: {
+        label: REPORT.statusLabel(data),
+        signed: REPORT.isSigned(data) && data.status === "final",
+        signedBy: data.signedBy,
+        signedAt: data.signedAt,
+        updated: data.updated,
+        revisions: data.revisions || [],
+      },
+      credits: data.credits || [],
+    };
   }
 
   function reportText() {
@@ -7183,7 +7279,10 @@
       syncToolsPanel();
     });
 
-    dom.helpCloseBtn.addEventListener("click", closeShortcutHelp);
+    dom.helpCloseBtn.addEventListener("click", function () {
+      if (aboutIsUp) { markAboutSeen(); aboutIsUp = false; }
+      closeShortcutHelp();
+    });
     dom.helpModal.addEventListener("click", function (e) {
       // Clicking the dimmed area outside the panel dismisses it.
       if (e.target === dom.helpModal) closeShortcutHelp();
@@ -7394,6 +7493,16 @@
     dom.reportKeyList.addEventListener("click", function (e) {
       var btn = e.target.closest("[data-key]");
       if (!btn || !state.report) return;
+      /*
+       * Capture guards on this and the remove path did not, so an issued
+       * report's evidence could be deleted with one click while it still read
+       * "Final · v1" with no revision. The images are what the wording rests
+       * on; removing one is a change to the document.
+       */
+      if (REPORT.isLocked(state.report)) {
+        return showToast("This report is signed. Press Amend report to remove " +
+          "a key image.", true);
+      }
       state.report.keyImages.splice(parseInt(btn.dataset.key, 10), 1);
       flushReport();
       renderReport();
@@ -7409,6 +7518,26 @@
       } else {
         showToast("Clipboard unavailable in this browser.", true);
       }
+    });
+
+    byId("reportPdfBtn").addEventListener("click", function () {
+      if (!state.reportStudyUid) return showToast("Open a study first.", true);
+      var prows = reportHeaderRows();
+      var pwho = (prows[1] && prows[1][1]) || "study";
+      var pname = "report-" + String(pwho).replace(/[^\w-]+/g, "_").slice(0, 40) + "-" +
+        new Date().toISOString().slice(0, 10) + ".pdf";
+      var bytes;
+      try {
+        bytes = PDF.build(reportPdfDoc());
+      } catch (err) {
+        return showToast("Could not build the PDF: " + errorText(err), true);
+      }
+      var purl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      var pa = document.createElement("a");
+      pa.href = purl; pa.download = pname;
+      document.body.appendChild(pa); pa.click(); document.body.removeChild(pa);
+      setTimeout(function () { URL.revokeObjectURL(purl); }, 2000);
+      showToast("Saved " + pname);
     });
 
     byId("reportDownloadBtn").addEventListener("click", function () {
@@ -8443,6 +8572,18 @@
    */
   function openAbout() {
     openTextDialog(LOC.intendedUse(BUILD).title, LOC.intendedUseText(BUILD));
+    aboutIsUp = true;
+  }
+
+  /* The dialog is shared with the shortcut list, so which one is up matters. */
+  var aboutIsUp = false;
+
+  /*
+   * Marked seen when the panel is CLOSED, not when it opens. A tab shut
+   * without reading it has not been read, and the one thing this panel exists
+   * to do is be read once.
+   */
+  function markAboutSeen() {
     try { window.localStorage.setItem(ABOUT_SEEN_KEY, "1"); } catch (err) { /* blocked */ }
   }
 
@@ -9314,6 +9455,7 @@
     openAbout: openAbout,
     aboutSeen: aboutSeen,
     renderLesions: renderLesions,
+    reportPdfDoc: reportPdfDoc,
     renderMeasurementList: renderMeasurementList,
     trackMeasurement: trackMeasurement,
     setColourMap: setColourMap,

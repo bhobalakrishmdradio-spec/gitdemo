@@ -63,6 +63,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
 
   /* =================================================================== */
   console.log('\n1. A pane with no Pixel Spacing is not reported in millimetres');
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.setInputFiles('#fileInput', dcm('phantom').concat(dcm('series-nospacing')));
   await page.waitForFunction(() => window.__ctConsole && window.__ctConsole.state.volume,
@@ -87,6 +94,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
 
   /* =================================================================== */
   console.log('\n2. An MR pane is not labelled HU because a CT is current');
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.setInputFiles('#fileInput', dcm('phantom').concat(dcm('series-mr')));
   await page.waitForFunction(() => window.__ctConsole && window.__ctConsole.state.volume,
@@ -117,6 +131,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
      spinner and only a reload got it back, losing the layout and the window
      with it. Opening the scout of a study you are reading is an everyday
      click. */
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   errors.length = 0;
   await page.setInputFiles('#fileInput', dcm('phantom').concat(dcm('series-single')));
@@ -155,6 +176,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
 
   /* =================================================================== */
   console.log('\n4. The tag panel names the image that is on screen');
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.setInputFiles('#fileInput', dcm('series-mixed'));
   await page.waitForFunction(() => window.__ctConsole && window.__ctConsole.state.volume,
@@ -260,6 +288,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
 
   /* =================================================================== */
   console.log('\n6. A shutter has to enclose something');
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.setInputFiles('#fileInput', dcm('phantom'));
   await page.waitForFunction(() => window.__ctConsole && window.__ctConsole.state.volume,
@@ -299,6 +334,13 @@ const dcm = (dir) => fs.readdirSync(path.join(SP, dir)).filter(f => f.endsWith('
   fs.writeFileSync(path.join(junk, 'cut.dcm'),
     fs.readFileSync(dcm('phantom')[0]).subarray(0, 400));
   fs.writeFileSync(path.join(junk, 'notes.txt'), Buffer.from('not a DICOM file'));
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.setInputFiles('#fileInput',
     [path.join(junk, 'cut.dcm'), path.join(junk, 'notes.txt')]);

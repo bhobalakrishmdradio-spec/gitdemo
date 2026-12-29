@@ -36,7 +36,14 @@ const volumeStats = (page) => page.evaluate(() => {
   const results = {};
   for (const [kind, dir] of [['uncompressed', 'series-raw'], ['RLE Lossless', 'series-rle'],
                              ['JPEG Lossless', 'series-jpegls']]) {
-    await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
+    // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
+  await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
     await load(page, dir);
     results[kind] = await volumeStats(page);
     console.log(`  ${kind.padEnd(14)} ${results[kind].syntax.padEnd(24)} ` +
@@ -78,6 +85,13 @@ const volumeStats = (page) => page.evaluate(() => {
   check('lossy baseline is named', /lossy/.test(msg.lossy), msg.lossy);
 
   console.log('\n4. A decoded study measures the same as an uncompressed one');
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await load(page, 'series-jpegls');
   const roi = await page.evaluate(() => {

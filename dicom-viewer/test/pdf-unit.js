@@ -210,7 +210,9 @@ function parsePdf(bytes) {
   let at = xrefAt + head[0].length;
   for (let i = 0; i < count; i++) {
     const entry = s.slice(at, at + 20);
-    if (entry.length !== 20 || !/^\d{10} \d{5} [nf] $/.test(entry.slice(0, 19) + entry[19])) {
+    /* PS3 7.5.4: each entry is exactly 20 bytes — 10-digit offset, space,
+       5-digit generation, space, the keyword, then a 2-byte end of line. */
+    if (entry.length !== 20 || !/^\d{10} \d{5} [nf] \n$/.test(entry)) {
       report.problems.push('xref entry ' + (first + i) + ' is not 20 well-formed bytes: ' +
         JSON.stringify(entry));
       break;
@@ -396,6 +398,17 @@ check('catalog, both fonts and /Info are there',
 check('both fonts are declared /WinAnsiEncoding',
   /\/WinAnsiEncoding/.test(pdf.objects.get(3).body) &&
   /\/WinAnsiEncoding/.test(pdf.objects.get(4).body));
+/* /Info strings are PDFDocEncoding, not WinAnsi, so a non-ASCII title has
+   to go in as UTF-16BE or the document properties show the wrong
+   character. */
+check('an ASCII text string is a plain literal',
+  P.pdfTextString('CT Console') === '(CT Console)', P.pdfTextString('CT Console'));
+check('a non-ASCII title is written as UTF-16BE with a BOM',
+  P.pdfTextString('a\u2014b') === '<FEFF006120140062>',
+  P.pdfTextString('a\u2014b'));
+check('the /Title in this file is the UTF-16BE form',
+  /\/Title <FEFF[0-9A-F]+>/.test(pdf.objects.get(5).body),
+  (/\/Title (\S+)/.exec(pdf.objects.get(5).body) || [])[1]);
 check('/Pages /Count matches the page objects found',
   new RegExp('/Count ' + pdf.pages.length + '\\b').test(pdf.objects.get(2).body),
   pdf.pages.length + ' pages');
@@ -432,7 +445,12 @@ check('Helvetica space = 278', widthOf(' ') === 278, widthOf(' '));
 check('Helvetica i = 222', widthOf('i') === 222, widthOf('i'));
 check('Helvetica M = 833', widthOf('M') === 833, widthOf('M'));
 check('Helvetica W = 944', widthOf('W') === 944, widthOf('W'));
-check('Helvetica-Bold M = 722', P.WIDTH_BOLD['M'.charCodeAt(0) - 32] === 722);
+check('Helvetica-Bold M = 833, A = 722', P.WIDTH_BOLD['M'.charCodeAt(0) - 32] === 833 &&
+  P.WIDTH_BOLD['A'.charCodeAt(0) - 32] === 722,
+  P.WIDTH_BOLD['M'.charCodeAt(0) - 32] + ', ' + P.WIDTH_BOLD['A'.charCodeAt(0) - 32]);
+check('the bold table differs from the regular one where Helvetica does',
+  P.WIDTH_BOLD['a'.charCodeAt(0) - 32] === 556 && P.WIDTH_REGULAR['a'.charCodeAt(0) - 32] === 556 &&
+  P.WIDTH_BOLD['b'.charCodeAt(0) - 32] === 611 && P.WIDTH_REGULAR['b'.charCodeAt(0) - 32] === 556);
 check('Helvetica 0-9 are all 556 (tabular figures)',
   '0123456789'.split('').every((d) => widthOf(d) === 556));
 
@@ -495,20 +513,51 @@ const CONTINUATION_LINES = 52;
 check('the geometry this expects is the geometry shipped',
   P.PAGE_SIZES.a4.height === 841.89 && P.MARGIN === 56 && P.BODY_SIZE === 9.5,
   P.PAGE_SIZES.a4.width + ' x ' + P.PAGE_SIZES.a4.height);
-check('the long Findings section needs more than one page', pdf.pages.length >= 3,
+check('the full report takes exactly 3 pages, as counted', pdf.pages.length === 3,
   pdf.pages.length + ' pages');
-check('exactly 4 pages, as counted', pdf.pages.length === 4, pdf.pages.length);
 {
+  /* Headings are drawn through the same escaping as everything else, so a
+     continued heading appears in the stream with its brackets escaped.
+     Finding it unescaped would mean the escaper had been bypassed. */
   const bodyLines = (content) => (content.match(/\/F1 9\.5 Tf/g) || []).length;
-  const continued = pdf.pages
-    .map((p, i) => ({ i, content: pdf.contentOf(p) }))
-    .filter((p) => p.content.includes('FINDINGS (CONTINUED)'));
+  const continuedRe = /FINDINGS \\\(CONTINUED\\\)/;
   check('the spilled section repeats its heading as "(continued)"',
-    continued.length >= 1,
-    continued.map((p) => 'page ' + (p.i + 1)).join(', ') || 'none');
-  check('a full continuation page holds exactly ' + CONTINUATION_LINES + ' body lines',
-    continued.length && bodyLines(continued[0].content) === CONTINUATION_LINES,
-    continued.length ? bodyLines(continued[0].content) : 'n/a');
+    pdf.pages.filter((p) => continuedRe.test(pdf.contentOf(p))).length === 1,
+    pdf.pages.map((p, i) => (continuedRe.test(pdf.contentOf(p)) ? 'page ' + (i + 1) : null))
+      .filter(Boolean).join(', ') || 'none');
+  check('the continued heading is not emitted unescaped anywhere',
+    !pdf.pages.some((p) => pdf.contentOf(p).includes('FINDINGS (CONTINUED)')));
+
+  /* A section long enough that one whole page is nothing but its body, so
+     the per-page line count can be checked against the geometry. */
+  const COLUMN = 595.28 - 2 * 56;
+  const longBody = ('Segmental and subsegmental pulmonary arteries opacify well. ')
+    .repeat(400).trim();
+  const expectedLines = P.wrapText(longBody, COLUMN, 9.5, false).length;
+  const flow = parsePdf(P.build({
+    title: 'Pagination', header: DOC.header.slice(0, 2),
+    sections: [{ heading: 'Findings', body: longBody }],
+    status: { label: 'Draft \u2014 not signed', signed: false },
+    generated: DOC.generated,
+  }));
+  check('the long-section file is structurally valid', flow.problems.length === 0,
+    flow.problems.slice(0, 3).join(' | ') || 'clean');
+  const perPage = flow.pages.map((p) => bodyLines(flow.contentOf(p)));
+  check('every body line of the section is drawn exactly once',
+    perPage.reduce((a, b) => a + b, 0) === expectedLines,
+    perPage.join(' + ') + ' = ' + perPage.reduce((a, b) => a + b, 0) +
+    ', wrapped to ' + expectedLines);
+  check('each middle page holds exactly ' + CONTINUATION_LINES + ' body lines',
+    perPage.slice(1, -1).length > 0 &&
+    perPage.slice(1, -1).every((n) => n === CONTINUATION_LINES),
+    perPage.slice(1, -1).join(', '));
+  check('the page count is 1 + ceil((lines - page 1) / ' + CONTINUATION_LINES + ')',
+    flow.pages.length === 1 + Math.ceil((expectedLines - perPage[0]) / CONTINUATION_LINES),
+    flow.pages.length + ' pages for ' + expectedLines + ' lines, ' + perPage[0] + ' on page 1');
+  check('and that comes to 5 pages', flow.pages.length === 5, flow.pages.length);
+  check('every page after the first carries the continued heading',
+    flow.pages.slice(1).every((p) => continuedRe.test(flow.contentOf(p))));
+
   /* Nothing may be drawn into the bottom margin: the footer sits at
      margin + 5 and is the lowest thing on the page. */
   let lowest = Infinity;
@@ -654,16 +703,43 @@ check('escapeString escapes backslash and both parentheses',
   const hp = parsePdf(hostile);
   check('a hostile caption still produces a structurally valid file',
     hp.problems.length === 0, hp.problems.slice(0, 3).join(' | ') || 'clean');
-  check('the parentheses in it are escaped in the content stream',
-    hp.pages.every((p) => {
-      const c = pdf.contentOf(p) && pdf.contentOf(p);
-      return true;
-    }) && /Lesion \\\(left\\\) \\\\ "upper" lobe/.test(hp.contentOf(hp.pages[0])),
-    /Lesion \\\(left\\\)/.test(hp.contentOf(hp.pages[0])) ? 'escaped' : 'NOT escaped');
-  check('the newline in it became a second drawn line, not a raw byte',
-    /second line/.test(hp.contentOf(hp.pages[0])) &&
-    !/\n[^()]*second line/.test(''),
-    'ok');
+  const hostileContent = hp.contentOf(hp.pages[0]);
+  check('the parentheses and the backslash are escaped in the content stream',
+    /Lesion \\\(left\\\) \\\\ "upper" lobe/.test(hostileContent),
+    /Lesion \\\(left\\\)/.test(hostileContent) ? 'escaped' : 'NOT escaped');
+
+  /* Pull every literal string back out of the stream, honouring the escapes,
+     and check what is inside them. An unescaped bracket would have ended a
+     string early and this would come apart. */
+  const literals = (() => {
+    const out = [];
+    for (let i = 0; i < hostileContent.length; i++) {
+      if (hostileContent[i] !== '(') continue;
+      let value = '', depth = 1, j = i + 1;
+      for (; j < hostileContent.length && depth; j++) {
+        const c = hostileContent[j];
+        if (c === '\\') { value += hostileContent[++j]; continue; }
+        if (c === '(') { depth++; value += c; continue; }
+        if (c === ')') { depth--; if (depth) value += c; continue; }
+        value += c;
+      }
+      out.push(value);
+      i = j - 1;
+    }
+    return out;
+  })();
+  check('every string literal closes, and the brackets balance out',
+    literals.length > 10 && literals.every((l) => !/[\r\n]/.test(l)),
+    literals.length + ' literals');
+  check('one literal is exactly the caption\'s first line',
+    literals.some((l) => l === '1. Lesion (left) \\ "upper" lobe'),
+    JSON.stringify(literals.filter((l) => l.includes('Lesion'))[0]));
+  check('the newline in the caption became a second drawn literal',
+    literals.some((l) => l.startsWith('second line') && l.includes('37.5 \u00b0C')),
+    JSON.stringify(literals.filter((l) => l.startsWith('second line'))[0]));
+  check('the unmappable character in it is a visible ?, not a raw byte',
+    literals.some((l) => l.includes('? unknown')),
+    JSON.stringify(literals.filter((l) => l.includes('unknown'))[0]));
   check('the JPEG in the hostile file is still byte-exact',
     hp.imageObjects.length === 1 && hp.imageObjects[0].stream.equals(JPEG_BYTES));
   global.__hostilePath = hostilePath;
@@ -754,7 +830,12 @@ for arg in sys.argv[1:]:
             "box": [float(box.width), float(box.height)],
             "images": images,
         })
-    out["files"][arg] = {"pages": pages}
+    meta = r.metadata or {}
+    out["files"][arg] = {
+        "pages": pages,
+        "title": meta.get("/Title", ""),
+        "producer": meta.get("/Producer", ""),
+    }
 print(json.dumps(out))
 `);
   let result = null, why = null;
@@ -781,6 +862,9 @@ print(json.dumps(out))
   } else {
     const main = result.files[pdfPath].pages;
     const text = main.map((p) => p.text).join(' ');
+    check('pypdf reads the document title back with its em dash intact',
+      result.files[pdfPath].title === DOC.title,
+      JSON.stringify(result.files[pdfPath].title));
     check('pypdf opens the file and agrees on the page count',
       main.length === pdf.pages.length, main.length + ' pages');
     check('pypdf finds no empty page', main.every((p) => p.chars > 200),
@@ -806,7 +890,8 @@ print(json.dumps(out))
       text.includes('M\u00fcller-L\u00fcdenscheidt') && text.includes('Ren\u00e9e'),
       text.slice(text.indexOf('Patient'), text.indexOf('Patient') + 60));
     const imgs = main.reduce((a, p) => a.concat(p.images), []);
-    check('pypdf decodes both embedded images at their stated sizes',
+    check('pypdf decodes both embedded images at their stated sizes, each ' +
+      'listed on exactly the one page that draws it',
       imgs.length === 2 &&
       imgs.some((i) => i[0] === 220 && i[1] === 165) &&
       imgs.some((i) => i[0] === 96 && i[1] === 64),

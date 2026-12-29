@@ -18,6 +18,13 @@ const near = (a, b, t) => Math.abs(a - b) <= t;
   const errors = [];
   page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE: ' + m.text()); });
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   const files = fs.readdirSync(path.join(SP, 'phantom')).filter(f => f.endsWith('.dcm')).sort()
     .map(f => path.join(SP, 'phantom', f));

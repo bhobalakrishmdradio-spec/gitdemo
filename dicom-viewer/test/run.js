@@ -18,7 +18,8 @@ const PORT = process.env.CT_PORT || 8412;
    browser starts. */
 const UNIT = ['oblique-test.js', 'codec-test.js', 'measure-unit.js',
               'template-fidelity.js', 'report-unit.js', 'filters-unit.js',
-              'localise-unit.js', 'tracker-unit.js'];
+              'localise-unit.js', 'tracker-unit.js',
+              'pdf-unit.js'];
 const BROWSER = [
   'browser-regress.js', 'browser-oblique.js', 'browser-oblique-measure.js',
   'browser-layouts.js', 'browser-sync.js', 'browser-planefill.js', 'browser-wl.js',

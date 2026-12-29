@@ -29,6 +29,13 @@ const check = (n, ok, x) => { console.log((ok ? '  PASS  ' : '  FAIL  ') + n + (
 
   /* Any script that runs sets this flag; nothing in the viewer should. */
   await page.addInitScript(() => { window.__XSS = []; });
+  // The viewer states what it is and is not, unprompted, the first time it is
+  // opened in a browser profile — and every Playwright run is a fresh profile.
+  // Declare it seen before any page script runs, so the panel does not sit over
+  // the viewport intercepting the first click of every suite.
+  await page.addInitScript(function () {
+    try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+  });
   await page.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
   await page.evaluate(() => {
     window.__XSS = [];

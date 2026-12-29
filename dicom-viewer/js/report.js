@@ -72,6 +72,48 @@
 
   function key(studyUid) { return PREFIX + studyUid; }
 
+  /** Does this record hold a signature or a history? */
+  function hasSignedWork(data) {
+    if (!data) return false;
+    return (typeof data.rev === "number" && data.rev > 0) ||
+      (Array.isArray(data.revisions) && data.revisions.length > 0);
+  }
+
+  /**
+   * May `live` replace what is stored under this study, or would that throw
+   * away work it never saw?
+   *
+   * Nothing in this viewer used to ask. A save wrote, and an empty report
+   * removed the record outright, so the last tab to touch a study won with
+   * whatever it happened to be holding. Two tabs is not an exotic case for
+   * one reader — a prior opened beside a current study is two tabs — and the
+   * failures were the worst this module has:
+   *
+   *   - A tab opened BEFORE a report was signed holds an empty draft bound to
+   *     that study. Signing in the other tab stored a final report. Closing
+   *     or reloading the first tab ran its flush, found its own report empty,
+   *     and DELETED the signed one. No confirmation and no toast, while the
+   *     tab that signed it still read "Final · v1".
+   *   - One keystroke in that same stale tab replaced the signed report with
+   *     an unsigned draft holding different wording and no history.
+   *
+   * So a write that would discard a signature or a revision history, coming
+   * from a report carrying neither, is refused. The rule is deliberately
+   * narrow: it does not merge, and it never blocks a report with signed work
+   * of its own — amending, re-signing and discarding all still write. It
+   * stops a blank erasing a signature, and nothing else.
+   */
+  function mayReplace(stored, live) {
+    if (!hasSignedWork(stored)) return { ok: true, why: "" };
+    if (hasSignedWork(live)) return { ok: true, why: "" };
+    return {
+      ok: false,
+      why: "A signed report" + (stored.rev ? " (v" + stored.rev + ")" : "") +
+        " is already stored for this study, and this tab never saw it. " +
+        "Nothing has been overwritten. Reload to read it.",
+    };
+  }
+
   /**
    * A timestamp a reader in another country can rely on.
    *
@@ -118,6 +160,7 @@
       signedBy: data.signedBy || null,
       signedAt: data.signedAt || null,
       keyImageCount: (data.keyImages || []).length,
+      creditCount: (data.credits || []).length,
     };
     SECTIONS.forEach(function (s) { out[s.key] = data[s.key] || ""; });
     return out;
@@ -170,11 +213,26 @@
         .map(readRevision)
         .filter(Boolean)
         .slice(-MAX_HISTORY);
-      // A record claiming to be signed with nothing to show for it is not
-      // trusted into the signed states: it would print an attribution line
-      // with no name in it.
-      if ((out.status === "final" || out.status === "amending") &&
-          (!out.rev || !out.signedBy)) {
+      /*
+       * A record claiming to be signed with nothing to show for it is not
+       * trusted into the signed states: it would print an attribution line
+       * with no name in it.
+       *
+       * The two states need different evidence, and conflating them was a
+       * bug. A `final` record must carry a revision number AND a name. An
+       * `amending` one must NOT be required to carry a name, because amend()
+       * deliberately clears it — the signature belongs to the revision now in
+       * the history, not to the amendment being written. Requiring one
+       * demoted every amending record the moment it was read back: the
+       * revision counter reset to zero, "Discard amendment" vanished, and
+       * signing again issued a second document also called v1. What an
+       * amendment must show for itself is the revision it supersedes, and
+       * that is in the history.
+       */
+      var backed = out.status === "amending"
+        ? out.rev > 0 && out.revisions.length > 0
+        : out.rev > 0 && !!out.signedBy;
+      if ((out.status === "final" || out.status === "amending") && !backed) {
         out.status = "draft";
         out.rev = 0;
         out.signedBy = null;
@@ -373,7 +431,29 @@
     out.signedBy = prev.signedBy;
     out.signedAt = prev.signedAt;
     SECTIONS.forEach(function (s) { out[s.key] = prev[s.key] || ""; });
-    return { ok: true, data: out };
+
+    /*
+     * Anything attached during the abandoned amendment goes with it.
+     *
+     * This used to restore only the text, so a key image or a template
+     * credit added while amending survived the discard: the report went back
+     * to reading "Final · v1" but exported evidence that was never part of
+     * v1. The escape hatch has to put back the document that was issued, not
+     * a hybrid of it. The count is what the snapshot records, so images
+     * added after it are dropped from the end; a reader who both removed and
+     * added one during the amendment is told how many went.
+     */
+    var kept = typeof prev.keyImageCount === "number" ? prev.keyImageCount : 0;
+    var had = (out.keyImages || []).length;
+    out.keyImages = (out.keyImages || []).slice(0, kept);
+    out.credits = typeof prev.creditCount === "number"
+      ? (out.credits || []).slice(0, prev.creditCount)
+      : (out.credits || []);
+    return {
+      ok: true,
+      data: out,
+      dropped: Math.max(0, had - kept),
+    };
   }
 
   function clone(data) {
@@ -489,10 +569,21 @@
 
     /* Laterality. Only flagged where the two sections contradict each other:
        counting sides across the whole report would fire on every study of a
-       paired organ. */
+       paired organ.
+
+       A report that says it covers both sides is not contradicting itself,
+       however each section then emphasises one. "Bilateral pleural
+       effusions, larger on the right" against "Bilateral pleural effusions.
+       Left basal atelectasis." is two correct statements about a bilateral
+       finding, and it used to warn — the commonest chest and renal phrasing
+       in practice, which is exactly the warning that trains a reader to
+       click through the one that mattered. */
+    var bilateral = /\b(bilateral|bilaterally|both\s+(sides|lungs|kidneys|breasts|hips|knees|shoulders|adnexa|lobes))\b/i;
+    var saysBoth = bilateral.test(findings) || bilateral.test(impression);
     var fSides = SIDES.filter(function (s) { return countOf(findings, s.re) > 0; });
     var iSides = SIDES.filter(function (s) { return countOf(impression, s.re) > 0; });
-    if (fSides.length === 1 && iSides.length === 1 && fSides[0].word !== iSides[0].word) {
+    if (!saysBoth &&
+        fSides.length === 1 && iSides.length === 1 && fSides[0].word !== iSides[0].word) {
       out.push({
         level: "warn",
         what: "The findings and the impression name different sides",
@@ -505,13 +596,20 @@
     /* Measurements quoted in the text that no longer exist in the study.
        Only fires when the text carries the line shape that "Insert
        measurements" writes and there is now nothing to back it. */
-    if (ctx.measurements === 0 && /^\s*[-·•]?\s*\S.*\b\d+(\.\d+)?\s*(mm|cm|mm²|cm²|HU)\b/mi.test(findings)) {
+    /* The impression is scanned too. It is the part most referrers read —
+       which this module argues two checks earlier — and a size quoted only
+       there used to pass unremarked. */
+    var sizeRe = /^\s*[-·•]?\s*\S.*\b\d+(\.\d+)?\s*(mm|cm|mm²|cm²|HU)\b/mi;
+    var sized = sizeRe.test(findings) ? "findings"
+      : (sizeRe.test(impression) ? "impression" : "");
+    if (ctx.measurements === 0 && sized) {
       out.push({
         level: "warn",
-        what: "The findings quote a size, but the study holds no measurement",
-        detail: "There is a number with units in the findings and nothing measured " +
-          "on the images to back it. Either it was measured and then deleted, or it " +
-          "was typed from somewhere else.",
+        what: "The " + sized + (sized === "findings" ? " quote" : " quotes") +
+          " a size, but the study holds no measurement",
+        detail: "There is a number with units in the " + sized + " and nothing " +
+          "measured on the images to back it. Either it was measured and then " +
+          "deleted, or it was typed from somewhere else.",
       });
     }
 
@@ -624,6 +722,8 @@
     STATUSES: STATUSES,
     MAX_KEY_IMAGES: MAX_KEY_IMAGES,
     MAX_HISTORY: MAX_HISTORY,
+    hasSignedWork: hasSignedWork,
+    mayReplace: mayReplace,
     MAX_SIGNATURE: MAX_SIGNATURE,
     isLocked: isLocked,
     isSigned: isSigned,

@@ -313,10 +313,10 @@
       if (sym !== undefined) { out += encodeWinAnsi(sym); continue; }
       var folded = decompose(src.charAt(i));
       if (folded) {
-        var piece = encodeWinAnsi(folded);
-        /* Only accept the fold if it did not itself collapse to nothing
-           useful; "?" from a fold is no better than "?" from here. */
-        out += piece;
+        /* Recursive, because the base letter a decomposition leaves behind
+           can itself be outside WinAnsi — and if it is, it reaches the "?"
+           below on the way back. */
+        out += encodeWinAnsi(folded);
         continue;
       }
       out += "?";
@@ -349,6 +349,11 @@
    *
    * Input is a raw string; it is encoded first, so the measurement is of
    * the glyphs that will actually be drawn.
+   *
+   * Runs of spaces and tabs collapse to one space, as they do in every
+   * wrapped layout: a break can fall inside a run, and half a run of
+   * indentation left at the head of the next line looks like a mistake.
+   * Paragraph breaks survive, because those are newlines, not spaces.
    */
   function wrapText(text, maxWidth, size, bold) {
     /* Split before encoding: encodeWinAnsi() turns every control character
@@ -357,11 +362,15 @@
     var paragraphs = String(text == null ? "" : text).split(/\r\n|[\r\n]/);
     var lines = [];
     for (var p = 0; p < paragraphs.length; p++) {
-      var words = encodeWinAnsi(paragraphs[p]).split(/ +/);
+      var words = encodeWinAnsi(paragraphs[p]).split(/ +/)
+        .filter(function (word) { return word.length > 0; });
+      /* An empty paragraph is one blank line. Exactly one: the first draft
+         of this pushed a blank both inside the word loop and after it, and
+         every paragraph break in a report came out doubled. */
+      if (!words.length) { lines.push(""); continue; }
       var line = "";
       for (var w = 0; w < words.length; w++) {
         var word = words[w];
-        if (!word) { if (!line && words.length === 1) lines.push(""); continue; }
         var candidate = line ? line + " " + word : word;
         if (textWidth(candidate, size, bold) <= maxWidth) { line = candidate; continue; }
         if (line) { lines.push(line); line = ""; }
@@ -376,7 +385,6 @@
         line = word;
       }
       if (line) lines.push(line);
-      else if (!words.join("")) lines.push("");
     }
     return lines;
   }
@@ -1128,7 +1136,7 @@
         "consequence.", SMALL_SIZE, SMALL_LEADING, false, 0.2);
       gap(3);
       placeholders.forEach(function (h) {
-        paragraph("\u2022  " + (h.section ? h.section + ": " : "") + h.text,
+        paragraph("\u2022 " + (h.section ? h.section + ": " : "") + h.text,
           BODY_SIZE, BODY_LEADING, false, null, 4);
       });
       gap(SECTION_GAP);
@@ -1141,7 +1149,7 @@
       gap(6);
 
       images.forEach(function (img, index) {
-        var captionText = (index + 1) + ".  " + (img.caption || "(no caption)");
+        var captionText = (index + 1) + ". " + (img.caption || "(no caption)");
         var captionLines = wrapText(captionText, column, META_SIZE, false);
         var captionHeight = captionLines.length * META_LEADING;
         var boxWidth, boxHeight;
@@ -1173,6 +1181,7 @@
         if (!room(boxHeight + captionHeight + 12)) newPage();
         y -= boxHeight;
         if (img.ok) {
+          page.uses.push(img.name);
           put("q " + num(boxWidth) + " 0 0 " + num(boxHeight) + " " +
             num(left) + " " + num(y) + " cm /" + img.name + " Do Q");
         } else {
@@ -1283,6 +1292,30 @@
    * Serialisation: objects, the cross-reference table, the trailer
    * ------------------------------------------------------------------- */
 
+  /**
+   * A PDF *text* string, for /Info and anywhere else outside a content
+   * stream. These are not WinAnsi: a literal one is read as PDFDocEncoding,
+   * which differs from WinAnsi across 0x18-0x1F and 0x80-0x9F — so an em
+   * dash written as WinAnsi 0x97 in /Title comes back as something else
+   * entirely. Plain ASCII goes in as a literal; anything else goes in as
+   * UTF-16BE with a byte-order mark, which is unambiguous and also keeps
+   * the accents a patient's name has rather than folding them.
+   */
+  function pdfTextString(text) {
+    var src = String(text == null ? "" : text);
+    var ascii = true, i;
+    for (i = 0; i < src.length; i++) {
+      var c = src.charCodeAt(i);
+      if (c < 32 || c > 126) { ascii = false; break; }
+    }
+    if (ascii) return "(" + escapeString(src) + ")";
+    var hex = "FEFF";
+    for (i = 0; i < src.length; i++) {
+      hex += ("000" + src.charCodeAt(i).toString(16).toUpperCase()).slice(-4);
+    }
+    return "<" + hex + ">";
+  }
+
   function pdfDate(at) {
     function two(n) { return (n < 10 ? "0" : "") + n; }
     return "D:" + at.getUTCFullYear() + two(at.getUTCMonth() + 1) + two(at.getUTCDate()) +
@@ -1307,9 +1340,9 @@
     add(2, "<< /Type /Pages /Count " + pages.length + " /Kids [ " + kids + " ] >>");
     add(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
     add(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-    add(5, "<< /Producer (" + escapeString(encodeWinAnsi("CT Console PDF writer")) + ")" +
-      " /Creator (" + escapeString(encodeWinAnsi("CT Console")) + ")" +
-      " /Title (" + escapeString(encodeWinAnsi(d.title || "Radiology report")) + ")" +
+    add(5, "<< /Producer " + pdfTextString("CT Console PDF writer") +
+      " /Creator " + pdfTextString("CT Console") +
+      " /Title " + pdfTextString(d.title || "Radiology report") +
       " /CreationDate (" + pdfDate(generated) + ") >>");
 
     images.forEach(function (img, i) {
@@ -1321,13 +1354,18 @@
       add(IMAGE_BASE + i, dict, img.stream);
     });
 
-    var xobjects = images.map(function (img, i) {
-      return "/" + img.name + " " + (IMAGE_BASE + i) + " 0 R";
-    }).join(" ");
-    var resources = "<< /Font << /F1 3 0 R /F2 4 0 R >>" +
-      (images.length ? " /XObject << " + xobjects + " >>" : "") + " >>";
+    var numberOfImage = {};
+    images.forEach(function (img, i) { numberOfImage[img.name] = IMAGE_BASE + i; });
 
     pages.forEach(function (p, i) {
+      var used = (p.uses || []).filter(function (name, at) {
+        return numberOfImage[name] !== undefined && (p.uses || []).indexOf(name) === at;
+      });
+      var xobjects = used.map(function (name) {
+        return "/" + name + " " + numberOfImage[name] + " 0 R";
+      }).join(" ");
+      var resources = "<< /Font << /F1 3 0 R /F2 4 0 R >>" +
+        (used.length ? " /XObject << " + xobjects + " >>" : "") + " >>";
       var stream = latin1(p.ops.join("\n") + "\n");
       add(contentNumber(i), "<< /Length " + stream.length + " >>", stream);
       add(pageNumber(i), "<< /Type /Page /Parent 2 0 R" +
@@ -1389,6 +1427,7 @@
     build: build,
     encodeWinAnsi: encodeWinAnsi,
     escapeString: escapeString,
+    pdfTextString: pdfTextString,
     textWidth: textWidth,
     wrapText: wrapText,
     inflate: inflate,

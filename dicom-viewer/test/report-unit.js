@@ -229,13 +229,13 @@ check('and neither is one that names no side',
 
 const quoted = draft({ findings: 'The nodule measures 14.2 mm.', impression: 'Nodule.' });
 check('a size quoted with no measurement behind it is warned about',
-  /quote a size/.test(warnText(quoted, { measurements: 0 })),
+  /quotes? a size/.test(warnText(quoted, { measurements: 0 })),
   warnText(quoted, { measurements: 0 }));
 check('but not while the measurement still exists',
-  !/quote a size/.test(warnText(quoted, { measurements: 1 })),
+  !/quotes? a size/.test(warnText(quoted, { measurements: 1 })),
   warnText(quoted, { measurements: 1 }));
 check('and not when the viewer did not say how many there are',
-  !/quote a size/.test(warnText(quoted)), warnText(quoted));
+  !/quotes? a size/.test(warnText(quoted)), warnText(quoted));
 check('warningCount counts warnings and not notes',
   R.warningCount(R.advise(complete)) === 0 &&
   R.warningCount(R.advise(holes)) === warns(holes).length,
@@ -273,6 +273,155 @@ check('a superseded revision can be read back on its own',
   /\[Final · v1\]/.test(v1Text) && /There is a mass\./.test(v1Text) &&
   !/Also a cyst/.test(v1Text),
   v1Text.split('\n').filter(l => /^\[/.test(l)).join(' '));
+
+{
+/* ----------------------------------------------------------------------
+   Section 8 — what a signed report survives
+
+   Every check here is a bug that shipped and was reproduced. The common
+   thread is that none of them could be caught by the sections above,
+   because those only ever store a `final` record and only ever have one
+   tab. An amending record was never written to storage and read back, so
+   the most damaging bug in the file passed every green check. */
+console.log('\n-- surviving a reload, and another tab --');
+
+const RT = 'rt-study';
+localStorage.clear();
+const signedV1 = (() => {
+  const d = R.empty();
+  d.findings = 'signedV1 wording.';
+  d.impression = 'Nodule.';
+  return R.finalise(d, 'Dr A').data;
+})();
+const inProgress = (() => { const a = R.amend(signedV1).data; a.findings = 'v2 wording.'; return a; })();
+R.save(RT, inProgress);
+const afterReload = R.load(RT);
+check('an amending record survives a reload as an amendment',
+  afterReload.status === 'amending' && afterReload.rev === 1,
+  `${afterReload.status} rev ${afterReload.rev}`);
+check('  with the revision it supersedes still in the history',
+  afterReload.revisions.length === 1 && afterReload.revisions[0].rev === 1);
+check('  and Discard amendment still reachable',
+  R.discardAmendment(afterReload).ok === true);
+check('  its label still names the last signed revision',
+  /v1 is the last signed/.test(R.statusLabel(afterReload)), R.statusLabel(afterReload));
+const afterResign = R.finalise(afterReload, 'Dr A').data;
+check('re-signing after a reload issues the NEXT revision, not v1 again',
+  afterResign.rev === 2 && /Amended · v2/.test(R.statusLabel(afterResign)),
+  R.statusLabel(afterResign));
+
+/* Four rounds of sign/amend/reload: the bug produced three documents all
+   called signedV1, two of them printing byte-identical history lines. */
+let chain = afterResign;
+for (let i = 0; i < 3; i++) {
+  const a = R.amend(chain).data;
+  a.findings = `round ${i}`;
+  R.save(RT, a);
+  chain = R.finalise(R.load(RT), 'Dr A').data;
+}
+const revNums = chain.revisions.map((r) => r.rev);
+check('repeated amend-and-reload keeps every revision number distinct',
+  new Set(revNums).size === revNums.length && chain.rev === 5,
+  `live v${chain.rev}, history ${revNums.map((n) => 'v' + n).join(', ')}`);
+
+/* mayReplace: a blank from a stale tab must not erase a signature. */
+const blank = R.empty();
+check('a blank report may NOT replace a stored signed one',
+  R.mayReplace(signedV1, blank).ok === false,
+  R.mayReplace(signedV1, blank).why);
+check('  and the refusal names the revision at risk',
+  /v1/.test(R.mayReplace(signedV1, blank).why));
+check('a signed report may replace a stored signed one',
+  R.mayReplace(signedV1, afterResign).ok === true);
+check('an amendment in progress may replace the signed one it came from',
+  R.mayReplace(signedV1, inProgress).ok === true);
+check('anything may replace a stored draft',
+  R.mayReplace(R.empty(), blank).ok === true &&
+  R.mayReplace(null, blank).ok === true);
+check('a draft with typed text may NOT replace a stored signed report',
+  R.mayReplace(signedV1, (() => { const d = R.empty(); d.findings = 'scratch'; return d; })()).ok === false,
+  'this is the second-tab autosave case');
+
+/* Discard must put back the document that was issued, not a hybrid. */
+localStorage.clear();
+const withImage = (() => {
+  const d = R.empty();
+  d.findings = 'Signed wording.';
+  d.keyImages = [{ thumb: 'data:image/jpeg;base64,AAAA', caption: 'Axial slice 1 / 10' }];
+  return R.finalise(d, 'Dr A').data;
+})();
+const amendedWithExtra = (() => {
+  const a = R.amend(withImage).data;
+  a.keyImages = a.keyImages.concat([
+    { thumb: 'data:image/jpeg;base64,BBBB', caption: 'Coronal slice 4 / 10' },
+  ]);
+  a.credits = (a.credits || []).concat(['Template: CT head']);
+  return a;
+})();
+const discarded = R.discardAmendment(amendedWithExtra);
+check('discarding an amendment drops what was attached during it',
+  discarded.ok && discarded.data.keyImages.length === 1 &&
+  discarded.data.keyImages[0].caption === 'Axial slice 1 / 10',
+  `${discarded.data.keyImages.length} key image(s), dropped ${discarded.dropped}`);
+check('  and the credits it collected',
+  (discarded.data.credits || []).length === 0);
+check('  and says how many went',
+  discarded.dropped === 1);
+check('  while restoring the signed text and attribution exactly',
+  discarded.data.findings === 'Signed wording.' && discarded.data.rev === 1 &&
+  discarded.data.signedBy === 'Dr A' && discarded.data.status === 'final');
+
+/* ----------------------------------------------------------------------
+   Section 9 — advice that must stay quiet
+
+   A checker that cries wolf is worse than no checker: it trains the reader
+   to click through the one that mattered. */
+console.log('\n-- the advisor, in both directions --');
+
+const bilat = R.empty();
+bilat.findings = 'Bilateral pleural effusions, larger on the right.';
+bilat.impression = 'Bilateral pleural effusions. Left basal atelectasis.';
+check('a bilateral report naming each side in turn draws no laterality warning',
+  !R.advise(bilat, { measurements: 1 }).some((a) => /different sides/.test(a.what)),
+  R.advise(bilat, { measurements: 1 }).map((a) => a.what).join(' | ') || 'no warnings');
+
+const bothSides = R.empty();
+bothSides.findings = 'Cyst in both kidneys, larger on the left.';
+bothSides.impression = 'The right renal cyst is unchanged.';
+check('  nor does one that says "both kidneys"',
+  !R.advise(bothSides, { measurements: 1 }).some((a) => /different sides/.test(a.what)));
+
+const contradiction = R.empty();
+contradiction.findings = 'A mass in the right upper lobe.';
+contradiction.impression = 'Left upper lobe mass.';
+check('but a genuine left-versus-right contradiction still warns',
+  R.advise(contradiction, { measurements: 1 }).some((a) => /different sides/.test(a.what)));
+
+const sizeInImpression = R.empty();
+sizeInImpression.findings = 'There is a pulmonary nodule.';
+sizeInImpression.impression = 'Right upper lobe nodule, 8 mm.';
+check('a size quoted only in the impression is caught',
+  R.advise(sizeInImpression, { measurements: 0 })
+    .some((a) => /quotes? a size/.test(a.what)),
+  R.advise(sizeInImpression, { measurements: 0 }).map((a) => a.what).join(' | '));
+check('  and is not raised once something has been measured',
+  !R.advise(sizeInImpression, { measurements: 1 })
+    .some((a) => /quotes? a size/.test(a.what)));
+
+/* The cap is disclosed rather than silently dropping the oldest. */
+check('MAX_HISTORY is exported so the panel can say what it keeps',
+  typeof R.MAX_HISTORY === 'number' && R.MAX_HISTORY > 0, String(R.MAX_HISTORY));
+let deep = signedV1;
+for (let i = 0; i < R.MAX_HISTORY + 2; i++) {
+  const a = R.amend(deep).data;
+  a.findings = `wording ${i}`;
+  deep = R.finalise(a, 'Dr A').data;
+}
+check('the history is capped at MAX_HISTORY, keeping the most recent',
+  deep.revisions.length === R.MAX_HISTORY &&
+  deep.revisions[deep.revisions.length - 1].rev === deep.rev - 1,
+  `${deep.revisions.length} kept, live v${deep.rev}, oldest kept v${deep.revisions[0].rev}`);
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll report-model checks passed.');
 process.exit(fails ? 1 : 0);

@@ -110,7 +110,7 @@ showing the current series always share the toolbar's window.
 | **Window / level** | **off** | A lung window beside a soft-tissue window is often the point of putting two panes up |
 
 Window/level defaulting to *off* matters more than it sounds. A prior chest
-CT stored at W1500/L−600 rendered with the current abdomen's W400/L40 is a
+CT stored at W1500/L−600 rendered with the current abdomen's W400/L50 is a
 white rectangle. Unlinked, a comparison pane uses **its own series' Window
 Width/Center from its header**; linked, it follows the toolbar. The button
 reads `Sync 1/3`, so how much is linked is on the toolbar rather than behind
@@ -171,7 +171,7 @@ assumes a Hounsfield scale, and the viewer does not pretend otherwise:
 | --- | --- | --- |
 | Intensities | labelled **HU** | reported as stored values |
 | Window presets | Lung, Bone, Brain, Soft, Abdomen, Mediast., Angio | From the header, Auto contrast, Full range — derived from the study, since MR signal is not comparable between sequences |
-| Bone cut | available | disabled, with the reason given |
+| Threshold mask | available | disabled, with the reason given — it is in Hounsfield units, so it applies to CT only |
 | 3D presets | HU transfer functions | presets over the volume's own value range |
 
 ### Multiplanar reconstruction (MPR)
@@ -201,7 +201,7 @@ assumes a Hounsfield scale, and the viewer does not pretend otherwise:
 
 The **Ax / Cor / Sag / Seq / Mix** selector, beside
 the layout buttons, points every pane at one plane. That is what turns a grid
-into a filmstrip: `2×3` + *All axial* gives six consecutive axial slices on
+into a filmstrip: `2×3` + *Ax* gives six consecutive axial slices on
 screen at once, and one scroll pages all six (see **Stacked scrolling**
 below). *Mix* restores each layout's own arrangement of the three
 planes plus the 3D view.
@@ -386,9 +386,12 @@ number looks plausible.
 Two honest caveats, both stated on screen rather than buried here:
 
 - A **reformatted plane with rectangular pixels** — 1.2 mm in plane against
-  4 mm between slices, say — has two different answers for 1:1. The
-  horizontal axis is used, and the status line says *"This plane's rows and
-  columns are not the same size, so the vertical axis is not 1:1."*
+  4 mm between slices, say — has two different answers for 1:1. Whichever of
+  the image's axes runs across the pane is the one solved for, and the status
+  line names it with its spacing: *"…along the image's columns (1.2 mm). The
+  rows are 4 mm, so the other screen axis is not 1:1."* A quarter turn swaps
+  which axis that is, and the message follows it, because the one thing that
+  message exists to say is which axis can be trusted at native resolution.
 - On a small matrix in a large pane, **true pixel size is well below the
   zoom that fits**: a 128² image at 1:1 is a postage stamp. A drag may not
   shrink the image that far, because a slip of the hand that loses the image
@@ -563,8 +566,10 @@ Image Orientation (Patient), so a prior with different slice thickness, a
 different matrix and a different start position still lands on the same
 anatomy. Two conditions are stated rather than assumed:
 
-- Series acquired in a **different orientation** are matched by slice level
-  only, and the panel says so.
+- A series that carries **no Image Position / Orientation (Patient)** cannot
+  be placed in patient coordinates at all. It is matched by slice level only,
+  and the panel says so. A series acquired in another orientation is matched
+  exactly, and the panel names the acquisition it matched into.
 - Snapping to the nearest slice always succeeds, even when the other series
   does not reach that level at all. When the nearest slice is more than a
   millimetre away the panel reports the gap — *"nearest slice is 7.0 mm away
@@ -718,7 +723,7 @@ educational use:
 | Plan phase | Status here |
 | --- | --- |
 | Phase 1 — Import and display | Done: import, Study/Series grouping, real pixel decoding, thumbnails, navigation, window/level, zoom, pan, rotate, flip, invert, reset |
-| Phase 2 — Measurements and comparison | Done: HU probe, distance, angle, elliptical and rectangular ROI with statistics; live HU readout; searchable tag panel; PNG export; multi-pane layouts with per-pane window, plane and slice, which covers side-by-side comparison **within** a series. **Not done:** comparing two different series at once, persistent archive |
+| Phase 2 — Measurements and comparison | Done: HU probe, distance, angle, elliptical and rectangular ROI with statistics; live HU readout; searchable tag panel; PNG export; multi-pane layouts with per-pane window, plane and slice, which covers side-by-side comparison within a series. Two different studies now open side by side as well, linked by patient position, with each pane saying what the study it holds actually is. **Not done:** a persistent archive |
 | Phase 3 — Reconstruction | Done: orthogonal **and oblique** MPR with linked crosshairs, slab projections (Average/MIP/MinIP), volume rendering. **Not done:** curved-planar reformat |
 | Phase 4 — PACS | Not applicable to a browser build with no network access by design |
 | Phase 5 — Advanced workflows | Not started: fusion, PET/SUV, time-intensity curves, DSA, STL export |
@@ -979,7 +984,7 @@ dicom-viewer/
   js/codecs.js                  # RLE and JPEG Lossless pixel decoders
   js/volume.js                  # Volume build, orthogonal + oblique reslicing, slab/MIP, bone mask
   js/measure.js                 # Distance / angle / ROI math and calibration
-  js/report.js                  # Report drafts, key images, storage
+  js/report.js                  # Report drafts, signing, amendments, key images, storage
   js/templates.js               # CT and MRI report templates
   js/vr.js                      # WebGL2 raymarching volume renderer
   js/vendor/dicomParser.min.js  # Third-party DICOM parser (MIT license)
@@ -1268,8 +1273,9 @@ So the bracketed spans their authors left to be filled — `[]`, `[T2|STIR]`,
 
 - counted and listed in the report panel as you type,
 - printed in the exported text under **UNFILLED PLACEHOLDERS**,
-- and **Mark final** refuses to sign a report still holding one without an
-  explicit confirmation naming what is outstanding.
+- and raised by the advisor before signing: the first press of **Sign
+  report** lists what is outstanding and says that a second press will sign
+  anyway.
 
 Inserting a template never finalises anything, and never silently overwrites
 text already written.

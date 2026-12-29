@@ -160,10 +160,35 @@
             <div id="reportKeyList" class="key-list"><p class="muted small">None attached.</p></div>
           </div>
 
+          <div class="report-sign" id="reportSignBlock">
+            <div class="report-keys-head">
+              <span>Signing</span>
+              <span class="report-rev" id="reportRev"></span>
+            </div>
+            <div class="field-row">
+              <label for="reportSigner">Reported by</label>
+              <input type="text" id="reportSigner" maxlength="120"
+                     placeholder="Your name, as it should appear" />
+            </div>
+            <div id="reportAdvice" class="report-advice" hidden></div>
+            <div class="field-row">
+              <button class="ghost-btn" id="reportFinalBtn">Sign report</button>
+              <button class="ghost-btn danger" id="reportDiscardBtn" hidden>Discard amendment</button>
+            </div>
+            <div class="meta-table" id="reportVersions"></div>
+            <p class="hint-text">Signing locks the text. Changing it afterwards takes
+              an amendment, which keeps the superseded wording readable — a signed
+              report that can be edited silently means nothing.</p>
+            <p class="hint-text">This records a name typed on this device, next to the
+              text, in this browser. It is an attribution, <strong>not a verified
+              electronic signature</strong>: anyone who can open this browser profile
+              can edit the stored record, and deleting the draft deletes its history
+              with it. It is a record for the reader who wrote it, not an audit trail.</p>
+          </div>
+
           <div class="report-actions">
             <button class="ghost-btn" id="reportCopyBtn">Copy text</button>
             <button class="ghost-btn" id="reportDownloadBtn">Download .txt</button>
-            <button class="ghost-btn" id="reportFinalBtn">Mark final</button>
             <button class="ghost-btn danger" id="reportClearBtn">Delete draft</button>
           </div>
           <p class="hint-text">

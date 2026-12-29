@@ -1,8 +1,28 @@
+/* The toolbar at seven widths.
+   This began as a probe that only printed — including the word UNREACHABLE —
+   so `run.js`, which judges a suite by its exit status, counted it as a pass
+   whatever it found. It prints the same table and now also asserts, because
+   a check that cannot fail is worse than no check: it occupies the line in
+   the summary where a failure would have gone. */
 const { chromium } = require('playwright');
+let fails = 0;
+const check = (n, ok, x) => {
+  console.log((ok ? '  PASS  ' : '  FAIL  ') + n + (x ? '   [' + x + ']' : ''));
+  if (!ok) fails++;
+};
+/* The documented contract: one row from 1100 px up. Below that the bar may
+   wrap — but every button must still be reachable by a real cursor at every
+   width, which is the failure this probe exists to catch. */
+const SINGLE_ROW_FROM = 1100;
 (async () => {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium',
     args: ['--use-gl=swiftshader','--enable-unsafe-swiftshader'] });
-  for (const w of [900, 1100, 1280, 1440, 1680, 1920, 2560]) {
+  /* Dense around the band edges. The two windows that wrapped — 1401 to
+     1465, and 1521 to 1679 — both fell between the old sample points, so
+     every threshold is now sampled on each side of itself. */
+  for (const w of [900, 1100, 1240, 1241, 1380, 1400, 1410, 1440, 1465, 1466,
+                   1470, 1520, 1540, 1600, 1640, 1679, 1680, 1700, 1760, 1761,
+                   1765, 1770, 1771, 1780, 1800, 1920, 2560]) {
     const p = await b.newPage({ viewport: { width: w, height: 900 } });
     await p.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
     const r = await p.evaluate(() => {
@@ -23,7 +43,15 @@ const { chromium } = require('playwright');
     });
     console.log(`${w}px  rows=${r.rows}  height=${r.h}px  scroll=${r.scrollW}/${r.clientW}` +
       (r.unreachable.length ? `  UNREACHABLE: ${r.unreachable.join(',')}` : ''));
+    check(`${w}px: every toolbar button is reachable by a cursor`,
+      r.unreachable.length === 0, r.unreachable.join(', '));
+    if (w >= SINGLE_ROW_FROM) {
+      check(`${w}px: the toolbar is a single row`, r.rows === 1 && r.h < 60,
+        `rows=${r.rows} height=${r.h}px`);
+    }
     await p.close();
   }
   await b.close();
+  console.log(fails ? `\n${fails} FAILED` : '\nAll toolbar probes passed.');
+  process.exit(fails ? 1 : 0);
 })();

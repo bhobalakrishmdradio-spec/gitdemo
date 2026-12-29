@@ -10,18 +10,18 @@ not been built since" rather than as a fresh observation.
 ## How to read this
 
 Every row was checked against the running application, not against the
-source or an icon. Statuses mean:
+source or an icon, at the pass that last changed its status — see the note
+above about rows that have not been re-run since. Statuses mean:
 
 | Status | Meaning |
 | --- | --- |
-| **Pass** | Behaviour verified in a browser, usually by an automated check in the suite |
+| **Pass** | Behaviour verified in a browser. Where the row names a suite, an automated check holds it; where it names none, it was verified by hand and nothing stops it regressing silently |
 | **Partial** | Works for the common case, with a named limitation |
 | **Missing** | Not implemented |
 | **N/A** | Does not apply to a single-user, local-file, browser-only tool |
 
 The checklist's own caution applies in reverse too: a **Missing** here says
-nothing about MedSynapse, and the `U` rows were candidate audit items rather
-than established vendor features.
+nothing about MedSynapse.
 
 **This is not a medical device and is not validated for diagnosis.**
 
@@ -109,22 +109,22 @@ The largest remaining gaps, in priority order:
 | IMG-01 | Window width / level | Pass | Scale-invariant drag; values update live. `browser-wl.js` |
 | IMG-02 | Numeric WW/WL | Pass | Width and Level boxes apply and track the drag |
 | IMG-03 | Window presets | Pass | Lung, Bone, Brain, Soft, Abdomen, Mediastinum, Angio for CT |
-| IMG-04 | Auto window | Pass | Non-CT only: "Auto contrast" from the 2nd–98th percentile. CT uses fixed HU presets by design |
+| IMG-04 | Auto window | Pass | Non-CT only: "Auto contrast" from the 2nd–98th percentile. CT uses fixed HU presets by design. The percentiles themselves are not asserted — `browser-mr.js` only requires the derived width to fall between 10 and 2500 |
 | IMG-05 | Zoom | Pass | **🔍 Zoom** arms a left-drag (200 px doubles it, clamped 0.2×–12×); Shift+wheel still works. Measurements stay anchored through it. `browser-viewtools.js` |
-| IMG-06 | Pan | Pass | **✋ Pan** arms a left-drag; right-drag still pans whatever tool is armed. Per pane. `browser-viewtools.js` |
-| IMG-07 | Fit to window / 1:1 | **Missing** | Always fits the pane at true physical aspect. No 1:1 pixel mode |
-| IMG-08 | Magnifier | **Missing** | — |
+| IMG-06 | Pan | Pass | **✋ Pan** arms a left-drag; middle-drag and Ctrl/⌘+drag still pan whatever tool is armed, and right-drag zooms. Per pane. `browser-viewtools.js` |
+| IMG-07 | Fit to window / 1:1 | Pass | Superseded by IMG-20 — `0` fits, `O` is 1:1 |
+| IMG-08 | Magnifier | Pass | Superseded by IMG-19 — `L`, then hold, for a loupe at the cursor |
 | IMG-09 | Rotate cw / ccw | Pass | Orient menu, both directions, plus free rotation. Orientation letters and measurements follow |
 | IMG-10 | Horizontal / vertical flip | Pass | Orient menu; letters update, annotations stay attached |
 | IMG-11 | Invert grayscale | Pass | Verified not to change HU or ROI statistics |
 | IMG-12 | Colour map / LUT | Pass | Hot iron, Cool and Rainbow beside greyscale, from **◐ Window → Colour map**. Display only: an ROI reads identically under every map, asserted rather than assumed. The pane names the map and the toolbar button marks it, so a screenshot cannot pass as greyscale. `browser-display.js` |
 | IMG-13 | Sharpen / smooth | **Missing** | — |
-| IMG-14 | Shutter / crop | Pass | **3D**: a crop box with independent handles on each anatomical axis, named for the cut they make, plus Reset crop. `browser-crop.js`. **2D**: a per-pane rectangular shutter (`H`), held in plane coordinates so it stays on the anatomy through zoom, pan, rotation and flip; display only, drawn into screenshots, cleared by a click or from Reset. `browser-display.js` |
+| IMG-14 | Shutter / crop | Pass | **3D**: a crop box with independent handles on each anatomical axis, named for the cut they make, plus Reset crop. `browser-crop.js`. **2D**: a per-pane rectangular shutter (`H`), held in plane coordinates rather than pane coordinates; display only, drawn into screenshots, cleared by a click or from Reset. Asserted to follow a pan, to survive scrolling and to be dropped when the pane is pointed at another plane; zoom, rotation and flip with a shutter up are verified by hand only. `browser-display.js` |
 | IMG-15 | Orientation labels / scale | Pass | R/L/A/P/H/F derived from Image Orientation and suppressed when no single letter is honest, plus four-corner overlays carrying patient, series, display and acquisition facts, plus a scale bar on every 2D pane — the longest round number of mm fitting a third of the pane, drawn only when Pixel Spacing (and, on a cut that crosses slices, slice spacing) makes the millimetre real. Checked against the distance tool, not against the formula that drew it. `browser-info.js` |
 | IMG-16 | Patient / image overlay toggle | **Missing** | Overlays always shown on large panes, hidden on small ones. Would not anonymise anything regardless |
 | IMG-17 | DICOM tags / metadata | Pass | Searchable by keyword, value or tag number; shows the displayed instance. Grouped Patient / Study / Series / Technique / Image / Pixel Data / Derived; the Technique rows cover CT (kernel, kVp, mA, mAs, CTDIvol, tilt, recon diameter) and MR (TR, TE, TI, flip, field strength, ETL, sequence, variant, options, acquisition type), and an absent tag is dropped rather than shown empty. `browser-info.js` |
 | IMG-19 | Magnifier / loupe | Pass | `L`, then hold: a loupe at the cursor redrawing the slab at 3× the pane's scale, nearest-neighbour. The point under the cursor stays under the cursor and the pane's own zoom and pan are untouched. Verified geometrically against a ×1 control — 92% of sample points against the control's 65%. `browser-display.js` |
-| IMG-20 | Fit and 1:1 zoom | Pass | `0` fits; `O` is one image pixel per screen pixel, solved from the transform and then corrected against what was drawn, so the drawn width of one image pixel is exactly 1.0 device pixels. States the caveat on a plane with rectangular pixels, and says what it settled for when true pixel size is out of range. `browser-display.js` |
+| IMG-20 | Fit and 1:1 zoom | Pass | `0` fits; `O` is one image pixel per screen pixel, solved from the transform and then corrected against it once more, so the transform the pane draws with reports exactly 1.0 device pixels per image pixel. Asserted from that transform, not measured off the canvas — a renderer drawing at a scale other than the one it reports would still pass. States the caveat on a plane with rectangular pixels, and says what it settled for when true pixel size is out of range. `browser-display.js` |
 | IMG-18 | Patient / study summary panel | Pass | **⋯ More → Patient and study**: name, ID, age and sex; description, date, accession, institution, referrer; manufacturer and model, station, protocol, patient position. The contents line counts what is actually loaded (`2 series · 77 images loaded`) and says so. No row is invented — no birth date from an age, no acquisition phase. `browser-info.js` |
 
 ## 3. HU, ROI, measurements, and annotations
@@ -137,10 +137,10 @@ The largest remaining gaps, in priority order:
 | MEA-04 | Rectangle ROI | Pass | 10×10 px at 1 mm = exactly 100.000000 mm², 100 pixels |
 | MEA-05 | Polygon / freehand ROI | Pass | Polygon (click each vertex, Enter or click the first to close) and traced freehand ROI. `browser-annot.js` |
 | MEA-06 | SD / pixel count | Pass | Population SD over pixel centres inside the shape; count reported |
-| MEA-07 | ROI area / perimeter | Partial | Area yes, in mm² when calibrated. **No perimeter** |
+| MEA-07 | ROI area / perimeter | Pass | Area in mm² when calibrated, with the perimeter beside it in the same detail line. Exact on a rectangle (100 mm), a polygon (agrees with the rectangle) and a circle (2π·10 = 62.83 mm), on 0.5 × 2.0 mm pixels. `measure-unit.js`. Not asserted in a browser suite |
 | MEA-08 | Distance / ruler | Pass | Computed in physical space, so unequal row/column spacing is handled |
 | MEA-09 | Polyline length | Pass | Summed segments, Enter to finish |
-| MEA-10 | Angle | Pass | 90.00° on a right-angle phantom; unchanged by zoom, pan and rotation |
+| MEA-10 | Angle | Pass | Three points, vertex second, computed in physical space. The angle maths is exercised through the Cobb check — 30.00° between two lines, and the same answer with one line reversed (`measure-unit.js`) — and the tool is armed and drawn in `browser-workstation.js`. There is no standalone right-angle assertion |
 | MEA-11 | Cobb angle | Pass | Two lines, four points; the acute angle between them. `measure-unit.js` |
 | MEA-12 | Manual calibration | **Missing** | Uncalibrated data is labelled as such rather than allowing an override |
 | MEA-13 | Arrow / text annotation | Pass | Arrow and typed caption; listed as annotations, never as measurements that measured nothing |
@@ -161,7 +161,7 @@ The largest remaining gaps, in priority order:
 | Pixel padding policy | **Missing** — Pixel Padding Value is not read or excluded from ROIs |
 | ROI mean/min/max against independent values | **Pass** — 300 HU lesion with σ=8 reads 299.1 ± 8.7 |
 | Screen interpolation does not replace source sampling | **Pass** — statistics come from plane samples, never the canvas |
-| MPR/slab values indicate their meaning | **Pass** — a thick slab reads `HU (MIP)`, `(MinIP)` or `(Avg)`; bone cut adds `(bone cut)` |
+| MPR/slab values indicate their meaning | **Pass** — a thick slab reads `HU (MIP)`, `(MinIP)` or `(Avg)`; the threshold mask adds `(threshold mask)` |
 
 ## 4. Axial, sagittal, coronal, MPR, and projections
 
@@ -181,7 +181,7 @@ The largest remaining gaps, in priority order:
 | MPR-16 | Curved planar reconstruction | **Missing** | — |
 | MPR-17 | MPR cine / slab scrolling | Pass | Cine drives whichever plane the active pane shows |
 | MPR-18 | Save / export reconstructed view | Partial | PNG of the active pane with overlays. **Does not stamp that it is a derived plane** |
-| MPR-19 | Invalid / incomplete volume | Pass | Irregular spacing, changing orientation, tilted acquisition, missing positions and mismatched matrices all reported |
+| MPR-19 | Invalid / incomplete volume | Partial | Irregular spacing, changing orientation, tilted acquisition, missing positions and mismatched matrices are all detected and reported (`js/volume.js`), but **no fixture exercises any of the five** — they are verified by hand. A bad-geometry fixture is the gap |
 
 ## 5. Layout and hanging protocols
 
@@ -205,13 +205,13 @@ The largest remaining gaps, in priority order:
 | --- | --- | --- | --- |
 | CMP-01 | Prior-examination access | Partial | Any loaded study can be opened in a pane. No archive to fetch priors from |
 | CMP-02 | Side-by-side series | Pass | Per-pane series selector; comparison panes are labelled |
-| CMP-03 | Current vs prior | Pass | Each pane shows its own modality, description and `[comparison]` marker |
-| CMP-04 | Linked scrolling | Pass | **By patient position, not index.** 24×2 mm vs 36×1 mm series match to 0.0 mm while indices differ (20 ↔ 34) |
+| CMP-03 | Current vs prior | Pass | Each pane shows its own modality and description, and what the bound study actually is — `[prior]`, `[later study]`, `[same day]`, `[same study]` or `[other study]` — never "prior" on the strength of merely being the other one. `[comparison]` is only the fallback when the current study is unknown |
+| CMP-04 | Linked scrolling | Pass | **By patient position, not index.** The 24×2 mm and 36×1 mm geometries are pinned exactly, and the matched slices agree to within the test's 1 mm tolerance while the indices differ — so it cannot be matching by number. The sub-millimetre figure the pair lands on is printed, not asserted |
 | CMP-05 | Manual synchronisation / offset | Partial | Panes can be pinned. **No explicit offset between two studies** |
 | CMP-06 | Link zoom / pan | Pass | **🔗 Sync → Zoom and pan**, off by default. `browser-reading.js` |
 | CMP-07 | Link window/level | Pass | **🔗 Sync → Window/level**, off by default: a pane bound to another series uses that series' own Window Width/Center from its header, so a lung window can sit beside a soft-tissue one. Linked, it follows the toolbar. `browser-reading.js` |
 | CMP-08 | Link / unlink selection | Partial | Three independent link switches (position, zoom/pan, window) plus per-pane pinning, and the button shows how many are on. Still no per-pane link membership |
-| CMP-09 | Cross-reference cursor | Partial | Crosshair links planes within a volume. **Not across studies** |
+| CMP-09 | Cross-reference cursor | Pass | The crosshair links planes within a volume; the focus point links them **across studies**, matching in-plane only where the two series were acquired in the same orientation and saying so when they were not. `browser-focus.js` asserts the same-orientation case, the slice-only case, and that the gap it reports is the real distance |
 | CMP-10 | Compare measurements over time | Partial | Measurements now persist per series and both studies can be open side by side, so the two numbers can be read together. **No automatic delta or growth table** |
 | CMP-11 | Exit comparison | Pass | Set the pane back to "Current series" |
 | CMP-12 | Registration status | Pass | Alignment is by stated position only; a level outside the other study is labelled "off by N mm — outside this series" |
@@ -226,8 +226,8 @@ The largest remaining gaps, in priority order:
 | VOL-04 | Orientation cube / standard views | **Missing** | — |
 | VOL-05 | Bone / soft tissue / vessel presets | Pass | Bone VRT, Angiographic VRT, Muscle VRT, Soft Tissue, Lung, Skin; MR gets its own set |
 | VOL-06 | Opacity / transfer function | Partial | Opacity slider and preset choice. **No editable transfer-function curve** |
-| VOL-07 | Threshold | Pass | Bone-cut HU threshold, explicit, and it does not alter source pixels |
-| VOL-08 | Clipping plane / crop box | Pass | Crop box with two independent handles per anatomical axis; cropping the ray rather than discarding samples, so the cut face is solid. Verified that cropping removes lit pixels, that opposite fifths of an axis are different pictures, and that the image data is byte-for-byte unchanged. `browser-crop.js` |
+| VOL-07 | Threshold | Pass | An explicit Hounsfield threshold mask, named as a threshold rather than as bone removal, and disclosed in the readout as `(threshold mask)`. Asserted through the oblique path: 900 HU of bone before, 40 HU after, the stored voxels hashing identically either way, and the bone back when it is switched off. `browser-oblique.js`, `browser-hu.js` |
+| VOL-08 | Clipping plane / crop box | Pass | Crop box with two independent handles per anatomical axis; cropping the ray rather than discarding samples, so the cut face is solid. Verified that cropping removes lit pixels, that opposite fifths of an axis are different pictures, and that the axial plane hashes identically before and after — over a 1-in-7 sample of its bytes plus its length, which is a sampled check and not byte for byte. `browser-crop.js` |
 | VOL-09 | Sculpt / cut / undo | Pass | Spherical brush in mm, per-stroke undo, clear-all; verified the stored voxel keeps its value |
 | VOL-10 | Surface / mesh rendering | **Missing** | — |
 | VOL-11 | Segmentation tools | Partial | A Hounsfield threshold mask and a hand brush, in their own **Segmentation** workflow rather than under Measure, both reversible and neither altering the stored pixels. Named as a threshold rather than as bone removal, because it makes no anatomical judgement. Not anatomical segmentation |
@@ -282,14 +282,14 @@ The largest remaining gaps, in priority order:
 | EXT-08 | De-identification | **Missing** | **Do not rely on this tool to anonymise anything.** Hiding overlays does not touch metadata, private tags or burned-in pixels |
 | EXT-09–14 | Portals, peer review, collaboration, mammography, RT objects, AI | **Missing / N/A** | Out of scope for a local single-user viewer |
 
-## 11. Minimum correctness checks
+## 10. Minimum correctness checks
 
 | Check | Result |
 | --- | --- |
 | Real DICOM input, not a mockup | **Pass** — real Part 10 parsing, including RLE and JPEG Lossless |
 | Patient / study / series / frame associations correct | **Pass** — grouped by Study and Series UID; duplicates by SOP UID rejected; echoes and time points split |
 | Geometry, orientation, spacing, units respected | **Pass** — irregular geometry detected; mm only when Pixel Spacing supports it |
-| Transformations do not change HU or measurements | **Pass** — asserted for window, invert, zoom, rotation, flip, every display colour map, and the 2D shutter: an ROI in the blacked-out surround still reports the pixels underneath |
+| Transformations do not change HU or measurements | **Partial** — asserted for window, invert, every display colour map, and the 2D shutter (an ROI in the blacked-out surround still reports the pixels underneath). Zoom, rotation and flip are verified by hand: the suite checks that measurements survive them, not that their values are unchanged |
 | Unsupported data fails visibly | **Pass** — unsupported transfer syntaxes named with a conversion command |
 | Switching panels or studies does not mix annotations or reports | **Pass** for reports and measurement anchoring |
 | Report drafts recover; finalization controlled | **Partial** — recovery yes; no versions, amendments or signature |
@@ -300,5 +300,5 @@ The largest remaining gaps, in priority order:
 | A header value cannot reach a prototype | **Pass** — every dictionary keyed by untrusted text (series, volumes, caches, SOP UIDs seen) is an `Object.create(null)`. Six fixture files whose Study, Series and Frame of Reference UIDs are `__proto__`, `constructor` and `toString` load as three independent series, each opening as itself, with `Object.prototype` and `Array.prototype` untouched. `browser-security.js` §7, `make_hostile.py` |
 | A file that cannot be read says why | **Pass** — reasons are recorded per file and grouped: *not a DICOM file (×2); the file is truncated or corrupt*. Translated only where the cause is unambiguous; an unsupported transfer syntax is passed through verbatim. `browser-security.js` §8 |
 | A failed save is visible | **Pass** — a report that cannot be written to storage says so in a toast and keeps `⚠ NOT SAVING` on the status line until a save succeeds |
-| No network, no eval, no third-party origin | **Pass** — asserted, not assumed |
-| Nothing drawn over the image takes a click from it | **Pass** — the toast and the four-corner overlays take no pointer events, asserted with a press at the centre of a visible toast. The toast used to swallow clicks on a patch of image about 150×40 px for several seconds after every load. `browser-hu.js` §9c |
+| No network, no third-party origin | **Pass** — asserted, not assumed. The absence of `eval` and the `Function` constructor is true of the source but is checked by reading it, not by a test |
+| Nothing drawn over the image takes a click from it | **Pass** — asserted with a press at the centre of a visible toast, and by requiring the four-corner overlays to declare no pointer events, which is the weaker of the two checks. The toast used to swallow clicks on a patch of image about 150×40 px for several seconds after every load. `browser-hu.js` §9c |

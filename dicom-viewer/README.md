@@ -20,7 +20,7 @@ radiologist's report and your official imaging system for clinical decisions.
 - **Window/Level** — left-drag on any plane: **right** widens the window,
   **left** narrows it, **down** darkens and **up** brightens. There is also
   manual numeric entry and presets under **◐ Window ▾**: Lung, Bone, Brain,
-  Soft Tissue, Abdomen, Mediastinum, Angio. Each image's Rescale Slope/Intercept is
+  Soft, Abdomen, Mediast., Angio. Each image's Rescale Slope/Intercept is
   applied, so values are windowed in real Hounsfield Units.
 
   The drag is **scale-invariant**: the width moves multiplicatively (160 px
@@ -47,7 +47,7 @@ radiologist's report and your official imaging system for clinical decisions.
 
   Whether the lines are drawn at all is a display preference, under
   **⋯ More → Crosshair lines**.
-- **Rotation** — 90° steps either way, or **free rotate** (`◷`): arm it and
+- **Rotation** — 90° steps either way, or **⟳ → Free rotate**: arm it and
   drag on a pane to turn it to any angle.
 
 ### The series browser
@@ -86,7 +86,8 @@ be re-displaying the description one line lower while making it look as
 though the viewer had determined something.
 
 A localizer is almost always series 1 and almost never what you want to
-read, so opening a study opens the longest non-localizer series instead.
+read, so a study that opens onto one opens the longest non-localizer series
+of that study instead.
 
 ### Comparing an old scan with a new one
 
@@ -125,12 +126,12 @@ What it works out for you, and what it refuses to guess:
   offered.
 - **The diagnostic series, not the scout.** Same modality first, then the
   closest series description, then the longest stack. A three-slice
-  localiser would open without complaint and show nothing.
+  localizer would open without complaint and show nothing.
 - **Lined up by position, not slice number.** The two studies rarely share a
   slice thickness or a starting level; scrolling either pane moves both to
   the same place in the patient.
 - **Each pane shows its own study date**, and the bound pane says what it
-  actually is — `[prior]`, `[later study]`, `[same study]`, or
+  actually is — `[prior]`, `[later study]`, `[same day]`, `[same study]`, or
   `[other study]` when a date is missing and "earlier" is not knowable. It
   will not call a study prior on the strength of it merely being the other
   one: on a follow-up, a wrong label invites reading the growth backwards.
@@ -169,7 +170,7 @@ assumes a Hounsfield scale, and the viewer does not pretend otherwise:
 | | CT | MR and other non-HU data |
 | --- | --- | --- |
 | Intensities | labelled **HU** | reported as stored values |
-| Window presets | Lung, Bone, Brain, Soft, Abdomen, Mediastinum, Angio | From header, Auto contrast, Full range — derived from the study, since MR signal is not comparable between sequences |
+| Window presets | Lung, Bone, Brain, Soft, Abdomen, Mediast., Angio | From the header, Auto contrast, Full range — derived from the study, since MR signal is not comparable between sequences |
 | Bone cut | available | disabled, with the reason given |
 | 3D presets | HU transfer functions | presets over the volume's own value range |
 
@@ -191,29 +192,30 @@ assumes a Hounsfield scale, and the viewer does not pretend otherwise:
   while the planes are square the fast axis-aligned path is used instead, so
   you pay for resampling only when you actually tilt something.
 - **Layouts**: 2×2 (three planes + 3D), 1×1 single pane, three-up MPR, 3D alone,
-  and the larger grids **1×2** and **2×3**. Double-click a pane to expand it
+  plus the other grids **1×2**, **2×1**, **1×3**, **3×1**, **2×3** and
+  **3×3**. Double-click a pane to expand it
   and again to go back; keys `1`–`6` switch layouts. Any grid can be filled
   with a single plane — see below.
 
 ### Filling a grid with one plane
 
-The **Mixed planes / All axial / All coronal / All sagittal** selector, beside
+The **Ax / Cor / Sag / Seq / Mix** selector, beside
 the layout buttons, points every pane at one plane. That is what turns a grid
 into a filmstrip: `2×3` + *All axial* gives six consecutive axial slices on
 screen at once, and one scroll pages all six (see **Stacked scrolling**
-below). *Mixed planes* restores each layout's own arrangement of the three
+below). *Mix* restores each layout's own arrangement of the three
 planes plus the 3D view.
 
 The choice follows you between grids, so you can go from `1×2` to `2×3`
 without losing it. The **MPR** and **3D** layouts are defined by the planes
 they show, so the selector does not apply to them and greys out. Changing a
-single pane by hand puts the selector back to *Mixed planes*, since the grid
+single pane by hand puts the selector back to *Mix*, since the grid
 is no longer uniform.
 
 ### Panes
 
-Every pane in a layout is independent, so a grid of six or sixteen is not six
-or sixteen copies of the same thing:
+Every pane in a layout is independent, so a grid of six or nine is not six
+or nine copies of the same thing:
 
 - **Which view** — the selector at the top of each pane points it at axial,
   coronal, sagittal or 3D. Only one pane can hold the 3D view, since that is a
@@ -315,7 +317,7 @@ that is where the eye already goes:
 | --- | --- |
 | Top left | Patient name · ID · age and sex · study date |
 | Top right | Series description and number · image N / total · slice thickness · any oblique angle, reformat note or sync warning |
-| Bottom left | WW/WL · zoom % · **the live tool** · bone cut when it is on |
+| Bottom left | WW/WL · zoom % · any colour map · the shutter · **the live tool** · the threshold mask when it is on |
 | Bottom right | Modality and body part · convolution kernel · kVp and mA · contrast agent |
 
 Plus **R / L / A / P / H / F** orientation letters, derived from Image
@@ -324,7 +326,7 @@ Orientation (Patient) and suppressed when no single letter is honest.
 #### The scale bar
 
 Along the bottom of every 2D pane, a bar of known length — the longest round
-number of millimetres (1, 2, 5, 10, 20 …) that fits in a third of the pane,
+number of millimetres (0.5, 1, 2, 5, 10, 20 …) that fits in a third of the pane,
 with its length written above it. How big something is on screen is the one
 judgement a reader makes without measuring, and zoom destroys it: a 4 mm
 nodule filling a quarter of the pane reads as a mass. The bar puts that
@@ -339,9 +341,9 @@ believed, which makes it worse than nothing.
 Rotating or flipping a pane turns the image, not the ruler, so the bar does
 not change; zooming in shortens it. `browser-info.js` checks the bar against
 the viewer's own distance tool rather than against the arithmetic that drew
-it: with a 20 mm bar on screen, measuring from one end of it to the other
-reads 20.0 mm. It also scans the overlay canvas to confirm the bar drawn is
-as long as the bar computed, since a correct number drawn wrongly is still
+it: measuring from one end of the bar to the other reads back the number
+written above it. It also scans the overlay canvas to confirm the bar drawn
+is as long as the bar computed, since a correct number drawn wrongly is still
 wrong.
 
 Every string in the corners is a header value or a number this viewer
@@ -361,8 +363,11 @@ reports. That division is the whole design: a reader who turns one of these
 on has to be able to trust that the numbers did not move with it, so every
 value this viewer states — the readout under the cursor, every ROI, every
 measurement — is taken from the reconstructed slab and never from the pixels
-on screen. `browser-display.js` checks it the only way worth checking: it
-measures an ROI, turns each tool on, and measures it again.
+on screen. `browser-display.js` checks it the only way worth checking for the
+two that can move a number: it measures an ROI, turns each colour map and then
+the shutter on, and measures it again. Fit, 1:1 and the loupe cannot touch a
+value — they change the transform, not the samples — and are checked
+geometrically instead.
 
 #### Fit and 1:1
 
@@ -449,8 +454,8 @@ greyscale** and **◐ Window → Back to the study's own W/L** drop it.
   value, labelled `HU`. Once the slab is thicker than one voxel the sample is
   a projection along the slab, so it reads `HU (MIP)`, `(MinIP)` or `(Avg)` —
   a 10 mm MIP can sit a few tens of HU above the centre slice, and calling
-  that "the HU" would overstate it. With bone cut on it adds `(bone cut)`,
-  since masked voxels read as air.
+  that "the HU" would overstate it. With the threshold mask on it adds
+  `(threshold mask)`, since masked voxels read as air.
 - **HU probe** (`⌖`) — one click pins a marker recording the value of that
   single pixel. It reads one pixel rather than interpolating, because an
   interpolated "HU" is a number the scanner never measured.
@@ -513,10 +518,10 @@ greyscale** and **◐ Window → Back to the study's own W/L** drop it.
 
 ### Focus point
 
-One anatomical point that every pane is made to show. Press **🎯** (or `F`)
+One anatomical point that every pane is made to show. Press **🎯** (or `Shift`+`F`)
 and click a finding: all three planes move to the cut that contains it, every
 other loaded series is pulled to the same place in the patient, and each pane
-pans so the point sits in the middle. Press `G`, or **⋯ More → Go to the
+pans so the point sits in the middle. Press `Shift`+`G`, or **⋯ More → Go to the
 focus point**, to bring everything back to it after scrolling away.
 
 A solid pink ring marks the point on panes whose cut contains it. A dashed
@@ -625,7 +630,7 @@ Three things it refuses to guess at:
 
 ### The Tools panel follows the tool
 
-Window/level, slab thickness, bone cut, 3D rendering, the scout, cine, the
+Window/level, slab thickness, the threshold mask, 3D rendering, the scout, cine, the
 focus point, oblique MPR, the measurement list, the histogram, the volume
 report and the tag browser all on screen at once make the panel a list to
 search rather than a set of controls to reach for.
@@ -650,7 +655,7 @@ that has no localizer. Availability and context are separate questions, and
 both have to agree before a section appears.
 
 **Hiding is never losing.** A section holding something that is switched on
-— a slab, a bone cut, an open crop, measurements on screen, cine running, an
+— a slab, a threshold mask, an open crop, measurements on screen, cine running, an
 oblique tilt — stays visible whatever the context, because the one control
 that must never be hidden is the one silently doing something. **Show all**
 pins the whole panel, and the tag browser has its own route under
@@ -678,7 +683,7 @@ measurements because the zoom needed straightening is a real cost.
 ## Relationship to the base plan
 
 This build follows the phased plan in
-`RadiAnt_DICOM_Viewer_Base_Plan.md`, adapted for a browser target and
+`BASE_PLAN.md`, adapted for a browser target and
 educational use:
 
 | Plan phase | Status here |
@@ -753,7 +758,9 @@ reconstructed.
   per-slice orientation changes are not corrected for.
 - Large series are downsampled in-plane to keep the volume within a memory
   budget; the Volume panel reports when that happens.
-- No measurement, annotation or segmentation-editing tools.
+- No 3D measurement, and no anatomical segmentation. Every measurement is
+  made on one 2D cut — there is no volume, no 3D distance and no surface —
+  and the threshold mask and the brush make no anatomical judgement at all.
 
 ## Keyboard
 
@@ -762,7 +769,7 @@ reconstructed.
 | `↑` `↓` / `←` `→` | Previous / next slice — moves the whole stack |
 | `Page Up` / `Page Down` | Jump 10 slices |
 | `1` … `6` | Layout: 2×2 · 1×1 · MPR · 3D · 1×2 · 2×3 |
-| `I` | Invert grayscale |
+| `I` | Invert greyscale |
 | `N` / `W` | Navigate — a plain left-drag is window/level |
 | `M` | Measure a distance |
 | `A` | Measure an angle |
@@ -879,7 +886,7 @@ menu that hides the active state makes it the one setting on the toolbar you
 cannot read off the toolbar.
 
 Everything that is not needed every minute lives in the **⚙️ Tools** panel
-instead: slab thickness, bone cut and the sculpting brush, 3D rendering and
+instead: slab thickness, the threshold mask and the sculpting brush, 3D rendering and
 its crop sliders, the scout, cine speed and direction, the focus point,
 oblique MPR, the measurement list with undo/redo and the ROI histogram,
 volume geometry, the patient-and-study summary and the DICOM tag browser. The
@@ -899,7 +906,8 @@ reader placing the second point of a distance there lost it, with the
 half-drawn measurement still waiting for a click that had already happened.
 It takes no pointer events now, and `browser-hu.js` §9c asserts that a press
 at the centre of a visible toast reaches the canvas underneath, for the toast
-and for the four-corner overlays alike. It was found by a scale-bar test
+and requires the four-corner overlays to declare no pointer events, which is
+a weaker check than a press and is all that one is. It was found by a scale-bar test
 whose timing happened to put a click under a toast — not by reading the CSS.
 
 **⋯ More** is two columns, each holding whole groups. One column ran off the
@@ -913,7 +921,7 @@ reachable, one drawn past the bottom edge is not.
 
 ## Running the tests
 
-Every claim this README makes is checked in `test/`, in a real browser,
+The claims this README makes are checked in `test/`, in a real browser,
 against synthetic data whose right answer is known in advance.
 
 ```sh
@@ -922,7 +930,7 @@ python3 test/fixtures/make_phantom.py        # and the other make_*.py
 node test/run.js
 ```
 
-34 suites: four in Node for the arithmetic, twenty-eight in a browser for
+37 suites: five in Node for the arithmetic, thirty in a browser for
 the behaviour, and two probes for the chrome. `test/README.md` says what each
 fixture pins down and what you need installed. The fixtures are generated,
 not committed — a checkout builds them in a minute.
@@ -954,22 +962,42 @@ headlessly.
 
 ### Verified against known values
 
-The measurement and reconstruction math is checked against a synthetic
-phantom of known geometry (a 20 px-radius disc at exactly 200 HU, 0.5 mm
-in-plane, 2 mm slices):
+The measurement and reconstruction math is checked against two sets of
+synthetic data whose right answer is known in advance. `measure-unit.js`
+works on a 64×64 plane with **0.5 mm × 2.0 mm pixels** — deliberately
+anisotropic, because isotropic test data hides every spacing bug there is —
+carrying a 20×20 px block of exactly 100 HU. The browser suites work on the
+phantom in `test/fixtures/phantom`: **128 × 128 × 96 at 1 mm isotropic**,
+holding a 36 mm cylinder tilted 30° out of the axial plane over regions of
+−1000, 40, 300 and 900 HU.
+
+Every row below is a number a test asserts, and the "measured" column is what
+that test prints:
 
 | Quantity | Expected | Measured |
 | --- | --- | --- |
-| Distance across the disc | 20.000 mm | 20.000 mm |
-| Right angle | 90.00° | 90.00° |
-| ROI mean / SD | 200.00 / 0.00 HU | 200.00 / 0.00 HU |
-| ROI area | 78.54 mm² | 78.54 mm² |
-| ROI after changing window | unchanged | unchanged |
+| Rectangular ROI, 20×20 px at 0.5 × 2.0 mm | 400 mm², 400 px | 400 mm², 400 px |
+| …its mean and SD over a uniform 100 HU block | 100.00 / 0.00 HU | 100 / 0 |
+| …its perimeter, 2×(10+40) | 100 mm | 100 mm |
+| Polygon over the same corners | the rectangle's area and perimeter | 400 mm², 100 mm |
+| Circle ROI, radius 10 mm on those pixels | 314.16 mm², perimeter 62.83 mm | 314.1592653589793, 62.83185307179586 |
+| …its radius in pixels, 10/0.5 by 10/2.0 | 20 × 5 px | 20 × 5 |
+| Polyline, two segments of 10 and 20 mm | 30.0 mm | 30.0 mm |
+| Cobb angle between two lines 30° apart | 30.00° | 29.999999999999993 |
+| ROI histogram | totals the ROI's pixel count, spans its min..max | 1600 of 1600, −1000..100 |
 | Rectangular ROI, 10×10 px at 1 mm | 100 mm², 100 px | 100.000000 mm², 100 px |
 | Inscribed ellipse vs. that rectangle | π/4 = 78.5% of the area | 78.5% |
 | HU readout over known −1000 / 300 / 900 HU regions | those values | −1000 / 299 / 900 |
 | HU readout after re-windowing and inverting | unchanged | unchanged |
-| Plane↔canvas round-trip (all rotations/flips) | 0 px | < 1e-14 px |
+| ROI mean over the 300 HU lesion (σ=8 noise) | 300 HU, within ±12 | 299.1 HU |
+
+Two things that table used to claim and does not any more, because no test
+produced them: a right angle measured at 90.00°, and a plane↔canvas
+round-trip of under 1e-14 px. The angle maths is exercised through the Cobb
+check above; the round-trip is relied on by every measurement that survives a
+zoom but is not asserted on its own. An ROI's standard deviation is asserted
+only on the uniform block, where it is 0 — the ±8.7 the noisy lesion reports
+is an observation, not a check.
 
 Oblique reslicing is checked two ways. Against the orthogonal reslicer, an
 oblique cut taken at identity orientation must reproduce it exactly, and a 90°
@@ -1020,10 +1048,13 @@ network requests once loaded, and loads nothing from a third-party origin:
 every script and stylesheet is served from the same directory as the page,
 including the DICOM parser.
 
-`test/browser-security.js` asserts that, rather than taking it on trust. It
-checks that the page issues no request after load, that there is no `eval`
-or `Function` constructor anywhere in the source, and that no element points
-at an off-origin URL.
+`test/browser-security.js` asserts part of that rather than taking it on
+trust: that the page issues no off-origin request after load, and that every
+script and stylesheet it loads is a same-directory path. That there is no
+`eval` or `Function` constructor anywhere in the source is true — neither
+appears in any file — but it is checked by reading the source, not by a test,
+and this document has no business saying "asserted" for something nobody
+asserts.
 
 **Header text is data, not markup.** A DICOM file is an untrusted input:
 anyone can write anything into `PatientName`, and a viewer that drops that

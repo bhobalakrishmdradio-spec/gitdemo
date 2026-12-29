@@ -461,7 +461,11 @@
     // The report is bound to one study; see swapReportToStudy().
     reportStudyUid: null,
     report: null,
-    reportSaveFailed: false,      // storage refused the last write
+    reportSaveFailed: false,
+    // Signing with warnings outstanding takes two presses; this is the
+    // first one, and it lapses.
+    signArmed: false,
+    signArmTimer: null,      // storage refused the last write
   };
 
   var dom = {};
@@ -558,6 +562,10 @@
     dom.reportStatus = byId("reportStatus");
     dom.reportTemplate = byId("reportTemplate");
     dom.reportNote = byId("reportNote");
+    dom.reportSigner = byId("reportSigner");
+    dom.reportAdvice = byId("reportAdvice");
+    dom.reportVersions = byId("reportVersions");
+    dom.reportRev = byId("reportRev");
     dom.templateCredit = byId("templateCredit");
     dom.placeholderWarn = byId("placeholderWarn");
     dom.reportKeyList = byId("reportKeyList");
@@ -1036,9 +1044,26 @@
     return "";                                        // unitless stored value
   }
 
+  /**
+   * The series a number belongs to, as a group.
+   *
+   * Every readout in this viewer used to resolve its units from whatever
+   * series was "current". In a single-pane layout those are the same thing.
+   * With a comparison pane open they are not, and the consequences were as
+   * bad as they get here: an ROI on an MR prior reported "1802.4 ± 26.3 HU",
+   * on screen and in the report, because the CT on the other side of the
+   * window was the current one. A sentence that cannot be true, about a
+   * patient. Units are resolved per series now, and the fallback to the
+   * current one is only for the toolbar's own readouts, which have no
+   * series of their own.
+   */
+  function groupFor(uid) {
+    return (uid && state.seriesMap[uid]) || getCurrentGroup();
+  }
+
   /** Label for intensity readouts, honest about unknown units. */
-  function intensityUnit() {
-    var group = getCurrentGroup();
+  function intensityUnit(uid) {
+    var group = groupFor(uid);
     if (!group || !group.slices.length) return "";
     return huUnitOf(group.slices[0].instance);
   }
@@ -1161,8 +1186,8 @@
    * the brightest voxel in the slab exceeds the one on the centre slice, so
    * the projection is named instead.
    */
-  function intensitySuffix(slab) {
-    var unit = intensityUnit();
+  function intensitySuffix(slab, uid) {
+    var unit = intensityUnit(uid);
     var parts = [];
     if (unit) parts.push(unit);
     if (slab && slab.samples > 1) parts.push("(" + modeLabel(state.projectionMode) + ")");
@@ -1675,6 +1700,11 @@
 
     var pending = files.length, loaded = 0, skipped = 0, firstNewSeriesUID = null;
     state.skipReasons = [];
+    // Reset beside the skip reasons, for the same reason. Left running, it
+    // reported "36 duplicate(s) ignored" on a later load that had ignored
+    // nothing, and a reader told that has to work out whether 36 images of
+    // the study they just opened are missing.
+    state.duplicateCount = 0;
     setBusy(true, "Reading " + files.length + " file" + (files.length === 1 ? "" : "s") + "…");
 
     files.forEach(function (file) {
@@ -1692,8 +1722,7 @@
           // refused because this viewer threw on it look identical to a
           // reader otherwise, and the second is a bug to be told about.
           skipped++;
-          noteSkip(file.name, err && err.message ? err.message : String(err),
-            file.size);
+          noteSkip(file.name, errorText(err), file.size);
         } finally {
           if (--pending === 0) onAllFilesProcessed(loaded, skipped, firstNewSeriesUID);
         }
@@ -1705,6 +1734,24 @@
       };
       reader.readAsArrayBuffer(file);
     });
+  }
+
+  /**
+   * The text of a thrown value.
+   *
+   * dicomParser throws a plain `{ exception, dataSet }` with no `message`,
+   * so `String(err)` was the literal "[object Object]" — which is what the
+   * status bar of this viewer showed for a truncated file, and which also
+   * meant the "truncated or corrupt" branch below, matching on the parser's
+   * own wording, could never fire for the commonest real corruption there
+   * is.
+   */
+  function errorText(err) {
+    if (!err) return "unknown error";
+    if (typeof err === "string") return err;
+    if (err.message) return String(err.message);
+    if (err.exception) return String(err.exception);
+    return String(err);
   }
 
   /**
@@ -1721,7 +1768,13 @@
     // the end while still reading that header, which would otherwise read
     // as a truncated image rather than a file of some other kind.
     if (size != null && size < 132) return "not a DICOM file";
-    if (/past end of buffer|underflow|out of range/i.test(why)) return "the file is truncated or corrupt";
+    // "buffer overrun" is the parser's wording for a file that ends inside an
+    // element; "past end of buffer" is its wording for one that ends inside a
+    // string. Both mean the same thing to a reader, and a 400-byte truncation
+    // produces the first, which this used to pass through verbatim.
+    if (/past end of buffer|buffer overrun|underflow|out of range/i.test(why)) {
+      return "the file is truncated or corrupt";
+    }
     if (/no Pixel Data/i.test(why)) return "no image data in the file";
     if (/transfer syntax/i.test(why)) return why;     // already names the codec
     return why;
@@ -2201,6 +2254,16 @@
     state.currentSeriesUID = uid;
     var group = getCurrentGroup();
     if (!group || !group.slices.length) return;
+
+    // Every pane that is not bound to a series of its own is about to show
+    // different anatomy, so its shutter has to go: the rectangle was framed
+    // in the old plane's coordinates, and on a 96×96 series a rectangle
+    // drawn on a 128×128 one blacked out 85% of the image. setCellPlane and
+    // setCellSeries already did this; the global switch did not, which was
+    // the same leak through the one door nobody had shut.
+    state.cells.forEach(function (cell) {
+      if (!cell.seriesUid) cell.shutter = null;
+    });
 
     var first = group.slices[0].instance;
     state.windowWidth = wwOf(first);
@@ -2782,16 +2845,27 @@
   }
 
   /** The shutter rectangle a drag has defined, in plane coordinates. */
+  /* A shutter has to enclose something. Both corners are clamped into the
+     image, so a drag that happens entirely in the black margin beside the
+     image collapsed to zero width — and a zero-width rectangle blacks out
+     100% of the picture. */
+  var MIN_SHUTTER_PX = 4;
+
   function setShutter(i, p0, p1) {
     var cell = state.cells[i];
     var geom = cellEls[i] && cellEls[i].geom;
-    if (!cell || !geom || !p0 || !p1) return;
+    if (!cell || !geom || !p0 || !p1) return false;
     var w = geom.slab.width, h = geom.slab.height;
     var clamp = function (v, hi) { return Math.max(0, Math.min(hi, v)); };
-    cell.shutter = {
+    var box = {
       x0: clamp(Math.min(p0.x, p1.x), w), y0: clamp(Math.min(p0.y, p1.y), h),
       x1: clamp(Math.max(p0.x, p1.x), w), y1: clamp(Math.max(p0.y, p1.y), h),
     };
+    if (box.x1 - box.x0 < MIN_SHUTTER_PX || box.y1 - box.y0 < MIN_SHUTTER_PX) {
+      return false;
+    }
+    cell.shutter = box;
+    return true;
   }
 
   /** True when any pane is shuttered. */
@@ -2881,15 +2955,15 @@
   /* 1-2-5, the usual sequence for a graduated scale. */
   var SCALE_STEPS = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
 
-  /** The calibration of the series a pane is actually showing. */
+  /**
+   * The calibration of the series a pane is actually showing.
+   *
+   * One line, because calibrationFor() now resolves the series too. These
+   * were two copies of the same rule and they disagreed: this one was right
+   * and the other was reporting millimetres for an uncalibrated pane.
+   */
   function paneCalibration(geom) {
-    var group = state.seriesMap[geom.uid] || getCurrentGroup();
-    var inst = group && group.slices.length ? group.slices[0].instance : null;
-    var source = inst && inst.hasPixelSpacing ? "PixelSpacing" : null;
-    var crossesSlices = geom.plane !== "axial" || (geom.slab && geom.slab.oblique);
-    var vol = geom.vol || state.volume;
-    if (source && crossesSlices && !(vol && vol.spacingZReliable)) source = null;
-    return MEAS.calibrationOf(geom.slab, source);
+    return calibrationFor(geom.plane, geom.slab, geom.uid);
   }
 
   /**
@@ -3653,15 +3727,28 @@
    * Measurements
    * ------------------------------------------------------------------- */
 
-  /** Calibration for a plane, carrying provenance so units stay honest. */
-  function calibrationFor(plane, slab) {
-    var group = getCurrentGroup();
+  /**
+   * Calibration for a plane, carrying provenance so units stay honest.
+   *
+   * `uid` is the series the plane was cut from. Without it this read the
+   * current series, so a measurement on a comparison pane bound to a series
+   * with no Pixel Spacing was reported in millimetres — 19.2 mm for what was
+   * 19.2 pixels of unknown size — while the scale bar on the very same pane
+   * refused to draw, because that part of the code knew better.
+   */
+  function calibrationFor(plane, slab, uid) {
+    var group = groupFor(uid);
     var inst = group && group.slices.length ? group.slices[0].instance : null;
     var source = inst && inst.hasPixelSpacing ? "PixelSpacing" : null;
     // Anything that samples across slices — coronal, sagittal, or any oblique
-    // cut — also depends on the slice spacing being trustworthy.
+    // cut — also depends on the slice spacing being trustworthy. The volume
+    // that decides that is the one this plane came from, and it may not exist
+    // at all: opening a single-image series leaves state.volume null, and
+    // dereferencing it here threw inside the load, before the busy overlay
+    // came down, wedging the viewer behind a spinner until a reload.
     var crossesSlices = plane !== "axial" || (slab && slab.oblique);
-    if (source && crossesSlices && !state.volume.spacingZReliable) source = null;
+    var vol = (uid ? volumeFor(uid) : null) || state.volume;
+    if (source && crossesSlices && !(vol && vol.spacingZReliable)) source = null;
     return MEAS.calibrationOf(slab, source);
   }
 
@@ -3767,7 +3854,7 @@
     if (!list.length && !pending) return;
 
     var t = geom.t;
-    var cal = calibrationFor(plane, geom.slab);
+    var cal = calibrationFor(plane, geom.slab, geom.uid);
 
     ctx.save();
     ctx.lineWidth = Math.max(1.5, 1.5 * dpr);
@@ -3896,7 +3983,8 @@
 
       var res = MEAS.evaluate(m, geom.slab, cal);
       if (res.annotation && !m.text) return;       // an arrow with nothing to say
-      var unit = MEAS.reportsIntensity(tool) ? (" " + intensitySuffix(geom.slab)).trimEnd() : "";
+      var unit = MEAS.reportsIntensity(tool)
+        ? (" " + intensitySuffix(geom.slab, geom.uid)).trimEnd() : "";
       var label = res.primary + unit;
       var anchor = labelAnchor(pts, tool);
       ctx.fillText(label, anchor.x + 8 * dpr, anchor.y - 6 * dpr);
@@ -4339,14 +4427,14 @@
     var html = "";
     list.forEach(function (m) {
       var slab = visibleSlabFor(m);
-      var res = slab ? MEAS.evaluate(m, slab, calibrationFor(m.plane, slab)) : null;
+      var res = slab ? MEAS.evaluate(m, slab, calibrationFor(m.plane, slab, m.seriesUid)) : null;
       var value;
       if (MEAS.isRedaction(m.tool)) {
         value = res ? res.primary : "Redacted";
       } else if (MEAS.isAnnotation(m.tool)) {
         value = m.text || MEAS.label(m.tool);
       } else if (res) {
-        var unit = MEAS.reportsIntensity(m.tool) ? intensitySuffix(slab) : "";
+        var unit = MEAS.reportsIntensity(m.tool) ? intensitySuffix(slab, m.seriesUid) : "";
         value = res.primary + (unit ? " " + unit : "");
       } else {
         value = "—";
@@ -4404,7 +4492,8 @@
     if (!canvas) return;
     var m = selectedMeasurement();
     var slab = m && MEAS.isRoi(m.tool) ? visibleSlabFor(m) : null;
-    var hist = slab ? MEAS.histogramOf(m, slab, calibrationFor(m.plane, slab), 48) : null;
+    var hist = slab
+      ? MEAS.histogramOf(m, slab, calibrationFor(m.plane, slab, m.seriesUid), 48) : null;
 
     if (!hist) {
       canvas.hidden = true;
@@ -4437,7 +4526,7 @@
     ctx.moveTo(mx, 0); ctx.lineTo(mx, h);
     ctx.stroke();
 
-    var unit = intensitySuffix(slab) || "";
+    var unit = intensitySuffix(slab, m && m.seriesUid) || "";
     dom.histogramNote.textContent =
       Math.round(hist.min) + " to " + Math.round(hist.max) + " " + unit +
       " · n=" + hist.total + " · mean " + hist.stats.mean.toFixed(1) +
@@ -5072,9 +5161,9 @@
     return state.measurements.filter(function (m) { return !MEAS.isAnnotation(m.tool); })
       .map(function (m) {
         var slab = visibleSlabFor(m);
-        var res = slab ? MEAS.evaluate(m, slab, calibrationFor(m.plane, slab)) : null;
+        var res = slab ? MEAS.evaluate(m, slab, calibrationFor(m.plane, slab, m.seriesUid)) : null;
         if (!res) return null;
-        var unit = MEAS.reportsIntensity(m.tool) ? intensitySuffix(slab) : "";
+        var unit = MEAS.reportsIntensity(m.tool) ? intensitySuffix(slab, m.seriesUid) : "";
         // Spelled out rather than abbreviated as the on-screen list is: a
         // report is read by someone who is not looking at that list.
         var where = typeof m.sliceIndex === "number"
@@ -5389,7 +5478,16 @@
       dom.metaTable.innerHTML = '<p class="muted small">No image loaded.</p>';
       return;
     }
-    var inst = group.slices[Math.min(state.index.axial, group.slices.length - 1)].instance;
+    // The volume's own slice list, not the series'. V.build() drops slices
+    // whose image matrix differs from the rest, and state.index.axial counts
+    // what was built — so indexing the series here named the neighbouring
+    // image for every slice after an excluded one: its Instance Number, its
+    // SOP Instance UID, its Image Position and its file name. A reader who
+    // cites "image 26" from this panel, or hands the Image Position to a
+    // planning system, would be citing the wrong slice.
+    var vol = state.volume;
+    var list = (vol && vol.slices && vol.slices.length) ? vol.slices : group.slices;
+    var inst = list[Math.min(state.index.axial, list.length - 1)].instance;
     var ds = inst.dataSet;
     var query = (dom.tagSearch.value || "").trim().toLowerCase();
 
@@ -6195,6 +6293,11 @@
 
   function readReportFields() {
     if (!state.report) return;
+    // A signed report's text is not read back off the textareas. They are
+    // read-only while it is signed, but a stale value in one of them — left
+    // from the keystroke that landed as the signature was taken — would be
+    // written straight over the wording that was signed.
+    if (REPORT.isLocked(state.report)) return;
     REPORT.SECTIONS.forEach(function (sec) {
       var el = dom.reportFields[sec.key];
       if (el) state.report[sec.key] = el.value;
@@ -6235,15 +6338,189 @@
     renderReportStatusOnly();
     dom.reportStatus.classList.toggle("final", data.status === "final");
 
-    var editable = !!state.reportStudyUid && data.status !== "final";
+    var editable = !!state.reportStudyUid && !REPORT.isLocked(data);
     REPORT.SECTIONS.forEach(function (sec) {
       var el = dom.reportFields[sec.key];
       if (el) el.readOnly = !editable;
     });
-    dom.reportFinalBtn.textContent = data.status === "final" ? "Reopen draft" : "Mark final";
+    dom.reportFinalBtn.textContent = data.status === "final" ? "Amend report"
+      : data.status === "amending" ? "Sign amendment" : "Sign report";
+    if (dom.reportDiscardBtn) dom.reportDiscardBtn.hidden = data.status !== "amending";
+    if (dom.reportSigner && document.activeElement !== dom.reportSigner) {
+      dom.reportSigner.value = data.signedBy || savedSigner();
+    }
+    if (dom.reportSigner) dom.reportSigner.disabled = REPORT.isLocked(data);
     syncReportControls(editable);
     renderKeyImages();
     renderPlaceholderWarning();
+    renderAdvice();
+    renderVersions();
+  }
+
+  /* ---------------------------------------------------------------------
+   * Signing a report
+   *
+   * The name is remembered on this device so it is typed once rather than
+   * once per study. That is a convenience, not an identity: it is the same
+   * localStorage the draft is in, and the panel says as much.
+   * ------------------------------------------------------------------- */
+  var SIGNER_KEY = "ctconsole.reporter";
+
+  function savedSigner() {
+    try { return window.localStorage.getItem(SIGNER_KEY) || ""; }
+    catch (err) { return ""; }
+  }
+
+  function rememberSigner(name) {
+    try { window.localStorage.setItem(SIGNER_KEY, name); } catch (err) { /* blocked */ }
+  }
+
+  /** The advisor's list for the report as it stands right now. */
+  function currentAdvice() {
+    if (!state.reportStudyUid || !state.report) return [];
+    return REPORT.advise(state.report, {
+      // How many measurements exist in the study the report is bound to, so
+      // the advisor can tell a quoted measurement from a vanished one.
+      measurements: state.measurements.length,
+    });
+  }
+
+  function renderAdvice() {
+    if (!dom.reportAdvice) return;
+    var data = state.report;
+    // A signed report cannot be signed again, so a list headed "before
+    // signing" is noise at best and at worst reads as though the signature
+    // were in doubt. Amending brings it back.
+    var advice = (data && REPORT.isLocked(data)) ? [] : currentAdvice();
+    if (!advice.length) {
+      dom.reportAdvice.hidden = true;
+      dom.reportAdvice.innerHTML = "";
+      dom.reportAdvice.classList.remove("armed");
+      return;
+    }
+    var warns = REPORT.warningCount(advice);
+    dom.reportAdvice.hidden = false;
+    dom.reportAdvice.classList.toggle("armed", !!state.signArmed);
+    dom.reportAdvice.innerHTML =
+      '<div class="adv-head ' + (warns ? "adv-warn" : "adv-note") + '">' +
+      (warns ? "⚠ " + warns + " thing" + (warns === 1 ? "" : "s") + " to check before signing"
+             : "Nothing to resolve before signing") + "</div><ul>" +
+      advice.map(function (a) {
+        return '<li class="' + (a.level === "warn" ? "adv-warn" : "adv-note") + '">' +
+          escapeHtml(a.what) +
+          (a.detail ? '<span class="adv-detail">' + escapeHtml(a.detail) + "</span>" : "") +
+          "</li>";
+      }).join("") + "</ul>";
+  }
+
+  /**
+   * The revisions this report has superseded.
+   *
+   * Listed newest first with a button to read each one, because the point of
+   * an amendment is that whoever acted on the earlier wording can see what
+   * it said.
+   */
+  function renderVersions() {
+    if (!dom.reportVersions) return;
+    var data = state.report || REPORT.empty();
+    if (dom.reportRev) {
+      dom.reportRev.textContent = state.reportStudyUid ? REPORT.statusLabel(data) : "";
+    }
+    var revs = (data.revisions || []).slice().reverse();
+    if (!revs.length) {
+      dom.reportVersions.innerHTML = "";
+      return;
+    }
+    dom.reportVersions.innerHTML =
+      metaSection("Superseded revisions") +
+      revs.map(function (r) {
+        return '<div class="meta-row"><span class="meta-key">v' + r.rev + "</span>" +
+          '<span class="meta-val">' + escapeHtml(r.signedBy || "unsigned") +
+          (r.signedAt ? "  ·  " + escapeHtml(new Date(r.signedAt).toLocaleString()) : "") +
+          '  <button class="rev-view" data-rev="' + r.rev + '">Read</button></span></div>';
+      }).join("");
+  }
+
+  /** Show one superseded revision, read-only, in a dialog. */
+  function showRevision(rev) {
+    var data = state.report || REPORT.empty();
+    var hit = (data.revisions || []).filter(function (r) { return r.rev === rev; })[0];
+    if (!hit) return showToast("That revision is no longer in this record.", true);
+    openTextDialog("Revision v" + rev + " — superseded",
+      REPORT.formatRevision(reportHeaderRows(), hit));
+  }
+
+  /**
+   * Sign, or amend.
+   *
+   * Signing with warnings outstanding is allowed — the reader is the
+   * authority on their own report — but it is not silent: the first press
+   * shows the list and the second one signs. A dialog would be dismissed
+   * without being read; a list that stays on screen can be worked through.
+   */
+  function signOrAmend() {
+    if (!state.reportStudyUid) return showToast("Open a study first.", true);
+    readReportFields();
+    var data = state.report;
+
+    if (data.status === "final") {
+      var am = REPORT.amend(data);
+      if (!am.ok) return showToast(am.why, true);
+      state.report = am.data;
+      state.signArmed = false;
+      flushReport();
+      renderReport();
+      return showToast("Reopened as an amendment. v" + am.data.rev +
+        " is listed below and still readable.");
+    }
+
+    var name = dom.reportSigner ? (dom.reportSigner.value || "").trim() : "";
+    var advice = currentAdvice();
+    var warns = REPORT.warningCount(advice);
+    if (warns && !state.signArmed) {
+      state.signArmed = true;
+      renderAdvice();
+      if (state.signArmTimer) clearTimeout(state.signArmTimer);
+      // The arming lapses, so a press minutes later is not treated as the
+      // second half of a decision taken and forgotten.
+      state.signArmTimer = setTimeout(function () {
+        state.signArmed = false;
+        renderAdvice();
+      }, 20000);
+      return showToast(warns + " thing" + (warns === 1 ? "" : "s") +
+        " to check first — listed in the panel. Press " +
+        (data.status === "amending" ? "Sign amendment" : "Sign report") +
+        " again to sign anyway.", true);
+    }
+
+    var res = REPORT.finalise(data, name);
+    if (!res.ok) {
+      state.signArmed = false;
+      renderAdvice();
+      return showToast(res.why, true);
+    }
+    state.report = res.data;
+    state.signArmed = false;
+    if (state.signArmTimer) { clearTimeout(state.signArmTimer); state.signArmTimer = null; }
+    rememberSigner(res.data.signedBy);
+    flushReport();
+    renderReport();
+    showToast("Signed as v" + res.data.rev + " by " + res.data.signedBy +
+      ". The text is locked; amend it to change anything.");
+  }
+
+  function discardAmendment() {
+    if (!state.report || state.report.status !== "amending") {
+      return showToast("No amendment is in progress.", true);
+    }
+    if (!confirm("Discard this amendment and go back to v" + state.report.rev + "?")) return;
+    var res = REPORT.discardAmendment(state.report);
+    if (!res.ok) return showToast(res.why, true);
+    state.report = res.data;
+    state.signArmed = false;
+    flushReport();
+    renderReport();
+    showToast("Amendment discarded. v" + res.data.rev + " is current again.");
   }
 
   /**
@@ -6257,23 +6534,23 @@
    */
   function syncReportControls(editable) {
     var bound = !!state.reportStudyUid;
-    var finalised = bound && state.report && state.report.status === "final";
+    var finalised = bound && state.report && REPORT.isLocked(state.report);
 
     if (dom.reportTemplate) {
       dom.reportTemplate.disabled = !editable;
       dom.reportTemplate.title = bound
-        ? (finalised ? "This report is marked final. Reopen it to insert a template."
+        ? (finalised ? "This report is signed. Amend it to insert a template."
                      : "Insert a report template")
         : "Open a study first — a report belongs to a study.";
     }
     // A disabled control always says why, because "nothing happens when I
     // press it" is the complaint this whole function exists to answer.
     var why = !bound ? "Open a study first — a report belongs to a study."
-      : finalised ? "This report is marked final. Reopen it first."
+      : finalised ? "This report is signed. Press Amend report to change it."
       : "";
     [["reportGrabBtn", editable, "Attach the active pane as a key image"],
      ["reportMeasureBtn", editable, "Append every measurement to Findings"],
-     ["reportFinalBtn", bound, "Mark the report final, or reopen it"],
+     ["reportFinalBtn", bound, "Sign the report, or amend a signed one"],
      ["reportCopyBtn", bound, "Copy the report text"],
      ["reportDownloadBtn", bound, "Download the report as a .txt file"],
      ["reportClearBtn", bound, "Delete this study's draft"]]
@@ -6298,9 +6575,10 @@
     // A toast is gone in a few seconds; this line stays until saving works.
     dom.reportStatus.textContent = !state.reportStudyUid ? ""
       : state.reportSaveFailed ? "⚠ NOT SAVING — storage full or blocked"
-      : data.status === "final" ? "Final"
-      : data.updated ? "Draft · saved " + new Date(data.updated).toLocaleTimeString()
-      : "Draft";
+      : data.status === "final" ? REPORT.statusLabel(data)
+      : data.updated ? REPORT.statusLabel(data) + " · saved " +
+          new Date(data.updated).toLocaleTimeString()
+      : REPORT.statusLabel(data);
     dom.reportStatus.classList.toggle("failing", !!state.reportSaveFailed);
   }
 
@@ -6529,6 +6807,12 @@
         cell.pinned = false;
         cell.offset = 0;
         cell.shutter = null;
+        // A per-pane window is deliberately per-pane, but it belongs to the
+        // study it was chosen for. Left in place, a cleared viewer loading
+        // an abdomen CT rendered one pane at the lung window it had been
+        // given for the last patient: a near-black image with nothing
+        // soft-tissue visible in it.
+        cell.wl = null;
       });
       planeCache = dict(); planeCacheKeys = [];
       vrDirty = true;
@@ -6820,6 +7104,10 @@
       el.addEventListener("input", function () {
         readReportFields();
         renderPlaceholderWarning();
+        // The advisor reads the report, so it has to be refreshed here too.
+        // Left out, it went on saying "Findings are empty" while they were
+        // being typed — a checklist that lags is one a reader stops reading.
+        renderAdvice();
       });
     });
 
@@ -6874,34 +7162,24 @@
     });
 
     dom.reportFinalBtn = byId("reportFinalBtn");
-    dom.reportFinalBtn.addEventListener("click", function () {
-      if (!state.reportStudyUid) return showToast("Open a study first.", true);
-      readReportFields();
-      if (state.report.status === "final") {
-        state.report.status = "draft";
-      } else {
-        if (REPORT.isEmpty(state.report)) return showToast("Nothing to finalise.", true);
-        // A template's brackets are the author's "fill this in". Signing a
-        // report that still holds them is the specific mistake templates
-        // make easy, so it takes a deliberate override.
-        var open = openPlaceholders();
-        if (open.length && !confirm(
-              open.length + " placeholder" + (open.length === 1 ? " is" : "s are") +
-              " still unfilled:\n\n" +
-              open.slice(0, 8).map(function (h) { return "  " + h.section + ": " + h.text; })
-                .join("\n") +
-              (open.length > 8 ? "\n  … and " + (open.length - 8) + " more" : "") +
-              "\n\nMark this report final anyway?")) {
-          return;
-        }
-        state.report.status = "final";
-      }
-      flushReport();
-      renderReport();
-      showToast(state.report.status === "final"
-        ? "Marked final. Reopen it to edit again."
-        : "Reopened for editing.");
-    });
+    dom.reportFinalBtn.addEventListener("click", signOrAmend);
+    dom.reportDiscardBtn = byId("reportDiscardBtn");
+    if (dom.reportDiscardBtn) {
+      dom.reportDiscardBtn.addEventListener("click", discardAmendment);
+    }
+    if (dom.reportSigner) {
+      // Remembered as it is typed, so the name survives a reload even if the
+      // report is never signed.
+      dom.reportSigner.addEventListener("input", function () {
+        rememberSigner((dom.reportSigner.value || "").trim());
+      });
+    }
+    if (dom.reportVersions) {
+      dom.reportVersions.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-rev]");
+        if (btn) showRevision(Number(btn.dataset.rev));
+      });
+    }
 
     byId("reportClearBtn").addEventListener("click", function () {
       if (!state.reportStudyUid) return;
@@ -7481,8 +7759,7 @@
       var p1 = eventToCell(drag.cell, e.clientX, e.clientY);
       if (!p1 || !drag.p0) return;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
-      if (drag.moved) {
-        setShutter(drag.cell, drag.p0, p1);
+      if (drag.moved && setShutter(drag.cell, drag.p0, p1)) {
         renderCell(drag.cell);
       }
       return;
@@ -7560,7 +7837,15 @@
     var t = geom.t;
     var base = t.scale / (cell.view.zoom || 1);      // the pane's fit scale
     if (!isFinite(base) || base <= 0) return false;
-    var want = 1 / t.spacingX;                       // device px per mm
+    /* Which image axis runs across the pane right now. A quarter turn swaps
+       them, and this used to solve for the columns and then describe the
+       result as "the pane's width" regardless — so on a rotated pane with
+       rectangular pixels it pointed the reader at the stretched axis and
+       called the faithful one wrong. */
+    var acrossIsColumns = Math.abs(Math.cos(t.rot || 0)) >= Math.SQRT1_2;
+    var acrossSpacing = acrossIsColumns ? t.spacingX : t.spacingY;
+    var downSpacing = acrossIsColumns ? t.spacingY : t.spacingX;
+    var want = 1 / acrossSpacing;                    // device px per mm
     var zoom = want / base;
     if (!isFinite(zoom) || zoom <= 0) return false;
     var clamped = Math.max(MIN_ZOOM_EXACT, Math.min(MAX_ZOOM, zoom));
@@ -7574,7 +7859,7 @@
     // Scale is exactly proportional to zoom, so one pass settles it.
     var drawn = cellEls[i] && cellEls[i].geom;
     if (drawn && drawn.t && clamped === zoom) {
-      var ratio = 1 / (drawn.t.scale * drawn.t.spacingX);
+      var ratio = 1 / (drawn.t.scale * acrossSpacing);
       if (isFinite(ratio) && ratio > 0 && Math.abs(ratio - 1) > 1e-12) {
         zoom = clamped * ratio;
         clamped = Math.max(MIN_ZOOM_EXACT, Math.min(MAX_ZOOM, zoom));
@@ -7583,11 +7868,14 @@
       }
     }
     var exact = Math.abs(clamped - zoom) < 1e-9;
+    var across = acrossIsColumns ? "columns" : "rows";
+    var down = acrossIsColumns ? "rows" : "columns";
     setStatus(exact
-      ? "1:1 — one image pixel per screen pixel, across the pane's width" +
-        (Math.abs(t.spacingX - t.spacingY) > 1e-6
-          ? ". This plane's rows and columns are not the same size, so the " +
-            "vertical axis is not 1:1."
+      ? "1:1 — one image pixel per screen pixel across the pane, along the " +
+        "image's " + across + " (" + fmt(acrossSpacing) + " mm)" +
+        (Math.abs(acrossSpacing - downSpacing) > 1e-6
+          ? ". The " + down + " are " + fmt(downSpacing) + " mm, so the other " +
+            "screen axis is not 1:1."
           : ".")
       : "1:1 would need " + zoom.toFixed(1) + "× zoom, outside this viewer's " +
         "range; showing " + clamped.toFixed(1) + "×.");
@@ -7651,7 +7939,7 @@
     var pv = MEAS.pointValue(geom.slab, p);
     if (!pv) { dom.huReadout.textContent = ""; return; }
 
-    var suffix = intensitySuffix(geom.slab);
+    var suffix = intensitySuffix(geom.slab, geom.uid);
     dom.huReadout.textContent =
       Math.round(pv.value) + " " + (suffix || "(stored value)") +
       "   ·   " + cell.plane + " " + (geom.index + 1) +
@@ -7856,12 +8144,35 @@
 
   function openShortcutHelp() {
     closeMenus();
+    // openTextDialog() borrows this modal and renames it, so the heading is
+    // set back rather than left saying whatever was last shown in it.
+    var heading = byId("helpTitle");
+    if (heading) heading.textContent = "Keyboard shortcuts";
     renderShortcutHelp();
     dom.helpModal.hidden = false;
     dom.helpCloseBtn.focus();
   }
 
   function closeShortcutHelp() { dom.helpModal.hidden = true; }
+
+  /**
+   * Show a block of plain text in the modal the shortcut list uses.
+   *
+   * The modal is generic — a heading, a body and a close button — so a
+   * superseded report revision is shown in it rather than in a second one
+   * that would have to be kept in step with it. The heading says what is
+   * being shown, and the text goes in as text.
+   */
+  function openTextDialog(title, text) {
+    if (!dom.helpModal) return;
+    closeMenus();
+    var heading = byId("helpTitle");
+    if (heading) heading.textContent = title;
+    dom.helpBody.innerHTML = '<pre class="text-dialog"></pre>';
+    dom.helpBody.querySelector(".text-dialog").textContent = text;
+    dom.helpModal.hidden = false;
+    dom.helpCloseBtn.focus();
+  }
 
   function toggleShortcutHelp() {
     if (dom.helpModal.hidden) openShortcutHelp(); else closeShortcutHelp();
@@ -8748,6 +9059,8 @@
     toggleMeasurementHidden: toggleMeasurementHidden,
     finishPending: finishPending,
     calibrationFor: calibrationFor,
+    intensityUnit: intensityUnit,
+    intensitySuffix: intensitySuffix,
     measurementLines: measurementLines,
     insertMeasurements: insertMeasurements,
     moveGrip: moveGrip,
@@ -8769,9 +9082,15 @@
     buildScreenshot: buildScreenshot,
     screenshotName: screenshotName,
     insertTemplate: insertTemplate,
+    signOrAmend: signOrAmend,
+    discardAmendment: discardAmendment,
+    currentAdvice: currentAdvice,
+    showRevision: showRevision,
+    savedSigner: savedSigner,
     openPlaceholders: openPlaceholders,
     reportText: reportText,
     renderReport: renderReport,
+    readReportFields: readReportFields,
     cropAxisLabels: cropAxisLabels,
     cropIsActive: cropIsActive,
     setCropHandle: setCropHandle,

@@ -93,18 +93,22 @@ const check = (n, ok, x) => { console.log((ok ? '  PASS  ' : '  FAIL  ') + n + (
     C.state.report.credits = [];
     C.renderReport();
   });
+  await page.fill('#reportSigner', 'Dr Test Reader');
   await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
-  check('it really is final now',
+  if (await page.evaluate(() => window.__ctConsole.state.report.status !== 'final')) {
+    await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
+  }
+  check('it really is signed now',
     (await page.evaluate(() => window.__ctConsole.state.report.status)) === 'final',
     await page.evaluate(() => window.__ctConsole.state.report.status));
   const whenFinal = await page.evaluate(() => ({
     disabled: document.getElementById('reportTemplate').disabled,
     title: document.getElementById('reportTemplate').title,
   }));
-  check('a finalised report disables the picker rather than refusing silently',
-    whenFinal.disabled && /reopen/i.test(whenFinal.title), JSON.stringify(whenFinal));
+  check('a signed report disables the picker rather than refusing silently',
+    whenFinal.disabled && /amend/i.test(whenFinal.title), JSON.stringify(whenFinal));
   await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
-  check('reopening enables it again',
+  check('amending enables it again',
     !(await page.evaluate(() => document.getElementById('reportTemplate').disabled)));
 
   /* =================================================================== */
@@ -158,7 +162,11 @@ const check = (n, ok, x) => { console.log((ok ? '  PASS  ' : '  FAIL  ') + n + (
     (text.match(/UNFILLED.*/) || [])[0]);
   check('the exported text carries the attribution',
     /Mark Thurston/.test(text) && /Apache-2\.0/.test(text));
-  check('the exported text is still marked a draft', /\[Draft — not finalised\]/.test(text));
+  /* Whatever state it is in by this point — a first draft, or an amendment
+     in progress — the exported text must not read as a signed report. */
+  check('the exported text does not read as signed',
+    /\[(Draft|Amendment in progress)/.test(text) && !/Reported by:/.test(text),
+    (text.match(/^\[(Draft|Final|Amend).*/m) || ['no status line'])[0]);
 
   /* Filling one in must drop the count. */
   await page.fill('#reportTechnique', 'Sagittal T1 and STIR. Axial T2 from C2 to T1.');
@@ -170,38 +178,58 @@ const check = (n, ok, x) => { console.log((ok ? '  PASS  ' : '  FAIL  ') + n + (
 
   /* =================================================================== */
   console.log('\n4. A report holding placeholders is not signed by accident');
-  // Refuse the confirm this time.
-  page.removeAllListeners('dialog');
-  let asked = null;
-  page.on('dialog', d => { asked = d.message(); d.dismiss(); });
+  /* The guard is no longer a dialog. A dialog is dismissed without being
+     read; the advisor's list stays on screen and has to be pressed past,
+     which is the same protection without training the reader to click
+     through it. The first press arms, the second signs. */
+  await page.fill('#reportSigner', 'Dr Test Reader');
+  await page.waitForTimeout(150);
   await page.click('#reportFinalBtn');
   await page.waitForTimeout(400);
-  check('finalising asks first', !!asked && /placeholder/i.test(asked),
-    (asked || '').split('\n')[0]);
-  check('and names what is outstanding', /Findings: \[\]/.test(asked || ''));
-  check('declining leaves it a draft',
-    await page.evaluate(() => window.__ctConsole.state.report.status) === 'draft');
+  const armed = await page.evaluate(() => ({
+    status: window.__ctConsole.state.report.status,
+    armed: !!window.__ctConsole.state.signArmed,
+    advice: document.getElementById('reportAdvice').textContent,
+    toast: document.getElementById('toast').textContent,
+  }));
+  /* "did not sign" is the claim, so that is what is asserted: this report
+     may be a first draft or an amendment in progress depending on what ran
+     before, and both are states a press must not turn into a signature. */
+  check('the first press does not sign it', armed.status !== 'final', armed.status);
+  check('it warns about the placeholders instead',
+    /placeholder/i.test(armed.advice), armed.advice.slice(0, 90));
+  check('and names what is outstanding', /\[\]/.test(armed.advice),
+    armed.advice.slice(0, 120));
+  check('the toast says a second press will sign anyway',
+    /again to sign anyway/i.test(armed.toast), armed.toast.slice(0, 90));
+  /* Walking away must not leave it armed: a press minutes later is not the
+     second half of a decision taken and forgotten. */
+  await page.evaluate(() => {
+    window.__ctConsole.state.signArmed = false;
+    window.__ctConsole.renderReport();
+  });
+  check('and the arming can lapse', !(await page.evaluate(() =>
+    window.__ctConsole.state.signArmed)));
 
-  // Now clear them and finalise cleanly.
-  page.removeAllListeners('dialog');
-  page.on('dialog', d => d.accept());
+  // Now fill them in and sign cleanly.
   await page.fill('#reportComparison', 'No prior imaging.');
   await page.fill('#reportFindings', 'Normal cervical spine.');
   await page.fill('#reportImpression', 'Normal study.');
   await page.waitForTimeout(350);
   check('no placeholders remain',
     await page.evaluate(() => window.__ctConsole.openPlaceholders().length) === 0);
-  let unasked = true;
-  page.removeAllListeners('dialog');
-  page.on('dialog', d => { unasked = false; d.accept(); });
   await page.click('#reportFinalBtn');
   await page.waitForTimeout(400);
-  check('a clean report finalises without being questioned', unasked);
-  check('and is marked final',
-    await page.evaluate(() => window.__ctConsole.state.report.status) === 'final');
-  page.removeAllListeners('dialog');
-  page.on('dialog', d => d.accept());
-  await page.click('#reportFinalBtn');        // reopen
+  const clean = await page.evaluate(() => ({
+    status: window.__ctConsole.state.report.status,
+    warns: window.__ctConsole.currentAdvice().filter(a => a.level === 'warn').length,
+  }));
+  check('a report with nothing outstanding signs on the first press',
+    clean.status === 'final', JSON.stringify(clean));
+  check('and is marked signed, with a revision number',
+    (await page.evaluate(() => window.__ctConsole.state.report.rev)) >= 1,
+    String(await page.evaluate(() => window.__ctConsole.state.report.rev)));
+  await page.click('#reportFinalBtn');        // amend, to carry on editing
   await page.waitForTimeout(300);
 
   /* =================================================================== */

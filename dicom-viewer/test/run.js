@@ -16,7 +16,8 @@ const PORT = process.env.CT_PORT || 8412;
 
 /* Node-only suites first: they are fast and catch arithmetic before any
    browser starts. */
-const UNIT = ['oblique-test.js', 'codec-test.js', 'measure-unit.js', 'template-fidelity.js'];
+const UNIT = ['oblique-test.js', 'codec-test.js', 'measure-unit.js',
+              'template-fidelity.js', 'report-unit.js'];
 const BROWSER = [
   'browser-regress.js', 'browser-oblique.js', 'browser-oblique-measure.js',
   'browser-layouts.js', 'browser-sync.js', 'browser-planefill.js', 'browser-wl.js',
@@ -27,6 +28,7 @@ const BROWSER = [
   'browser-share.js', 'browser-crop.js', 'browser-undo.js',
   'browser-viewtools.js', 'browser-workstation.js', 'browser-reading.js',
   'browser-security.js', 'browser-info.js', 'browser-display.js',
+  'browser-perseries.js',
   'browser-sweep.js',
 ];
 /* Not assertions about the viewer's behaviour, but about its chrome. */
@@ -34,7 +36,8 @@ const PROBES = ['probe-bar.js', 'probe-menus.js'];
 
 const NEEDED_FIXTURES = ['phantom', 'series-prior', 'series-mr', 'series-mrstudy',
                          'series-burned', 'series-raw', 'series-rle', 'series-jpegls',
-                         'series-echo', 'series-followup', 'series-hostile', 'series-scout'];
+                         'series-echo', 'series-followup', 'series-hostile', 'series-scout',
+                         'series-nospacing', 'series-single', 'series-mixed'];
 /* The codec bitstreams are not DICOM, so they are checked separately. */
 const NEEDED_FILES = [path.join('codec', 'manifest.json')];
 

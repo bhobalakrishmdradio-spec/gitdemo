@@ -199,23 +199,52 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
   await page.screenshot({ path: path.join(SP, 'shot-oblique-mip.png') });
 
-  console.log('\n9. Bone cut still applies through the oblique path');
+  /* This check used to set state.boneCut = true and then *click* the toggle,
+     which turned it straight back off — and its assertion was written
+     `!cut.on || cut.max < 850`, so it passed on exactly the branch that ran.
+     It is now driven only through the control, from off to on, and asserts
+     unconditionally. */
+  console.log('\n9. The threshold mask still applies through the oblique path');
+  const slabMax = () => page.evaluate(() => {
+    const C = window.__ctConsole;
+    const s = C.getPlaneData('axial');
+    let max = -1e9;
+    for (let i = 0; i < s.data.length; i++) if (s.data[i] > max) max = s.data[i];
+    /* A cheap fingerprint of the stored voxels, to show the mask leaves them
+       alone — the other half of the claim that a threshold is reversible. */
+    const d = C.state.volume.data;
+    let h = 0;
+    for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0;
+    return { max: max, oblique: !!s.oblique, on: C.state.boneCut,
+             stored: h, len: d.length };
+  });
   await page.evaluate(() => {
     const C = window.__ctConsole;
     C.state.thicknessMm = 0; C.state.projectionMode = 'average';
-    C.state.boneCut = true; C.renderAll();
+    C.state.boneCut = false; C.renderAll();
   });
-  await page.waitForTimeout(300);
-  await page.click('#boneCutToggle');
+  await page.waitForTimeout(400);
+  const open = await slabMax();
+  check('with the mask off, the oblique cut still reaches bone',
+    open.on === false && open.max > 850,
+    'on=' + open.on + ' max ' + open.max.toFixed(0) + ' HU');
+  await page.click('#boneCutToggle');          // off -> on, through the control
   await page.waitForTimeout(900);
-  const cut = await page.evaluate(() => {
-    const s = window.__ctConsole.getPlaneData('axial');
-    let max = -1e9;
-    for (let i = 0; i < s.data.length; i++) if (s.data[i] > max) max = s.data[i];
-    return { max, oblique: !!s.oblique, on: window.__ctConsole.state.boneCut };
-  });
-  check('bone removed from the oblique reslice', !cut.on || cut.max < 850,
-    'boneCut=' + cut.on + ' max ' + cut.max.toFixed(0) + ' HU');
+  const cut = await slabMax();
+  check('the mask is on', cut.on === true, 'on=' + cut.on);
+  check('the cut is still an oblique one', cut.oblique === true,
+    'oblique=' + cut.oblique);
+  check('and bone is gone from it', cut.max < 850,
+    'max ' + cut.max.toFixed(0) + ' HU, was ' + open.max.toFixed(0));
+  check('while the stored voxels are untouched',
+    cut.stored === open.stored && cut.len === open.len,
+    open.stored + ' -> ' + cut.stored);
+  await page.click('#boneCutToggle');          // back off, for what follows
+  await page.waitForTimeout(600);
+  const restored = await slabMax();
+  check('turning it off brings the bone back, so the mask is reversible',
+    restored.on === false && restored.max > 850,
+    'max ' + restored.max.toFixed(0) + ' HU');
 
   console.log('\n10. No page errors');
   check('clean console', errors.length === 0, errors.slice(0, 4).join(' ;; ') || 'none');

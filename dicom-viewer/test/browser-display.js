@@ -532,7 +532,36 @@ const COLOURNESS = (canvas) => {
   check('1:1 is exact along the axis it names',
     Math.abs(aniso.perPixel - 1) < 1e-9, String(aniso.perPixel));
   check('and it says outright that the other axis is not 1:1',
-    /vertical axis is not 1:1/i.test(aniso.status), aniso.status);
+    /not 1:1/i.test(aniso.status) && /4 mm/.test(aniso.status), aniso.status);
+  check('naming the axis it solved for, with its spacing',
+    /columns \(1\.2 mm\)/.test(aniso.status), aniso.status);
+
+  /* A quarter turn swaps which screen axis the image's columns run along.
+     This used to solve for the columns and then describe the result as "the
+     pane's width" regardless, so on a rotated pane it pointed the reader at
+     the 4:1 axis and called the faithful one wrong — in the one message
+     whose job is to say which axis can be trusted at native resolution. */
+  const turned = await page.evaluate(async () => {
+    const C = window.__ctConsole;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    C.state.cells[0].view.rotation = 90;
+    C.renderAll(); await wait(600);
+    C.zoomOneToOne(0); await wait(400);
+    const g = C.cellGeom(0);
+    const out = { status: document.getElementById('statusText').textContent,
+                  perColumn: g.t.scale * g.t.spacingX,
+                  perRow: g.t.scale * g.t.spacingY };
+    C.state.cells[0].view.rotation = 0;
+    C.zoomToFit(0);
+    C.renderAll(); await wait(500);
+    return out;
+  });
+  check('rotated, 1:1 is exact along the axis that now runs across the pane',
+    Math.abs(turned.perRow - 1) < 1e-9,
+    'per row ' + turned.perRow + ', per column ' + turned.perColumn);
+  check('and the message names the rows, not the columns',
+    /rows \(4 mm\)/.test(turned.status) && !/columns \(1\.2 mm\)\./.test(turned.status),
+    turned.status);
 
   /* =================================================================== */
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

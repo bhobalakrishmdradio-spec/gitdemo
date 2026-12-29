@@ -529,14 +529,20 @@ select, input[type="number"] {
   .tool-label { display: none; }
 }
 /* The panel toggles keep their icons; only the words go, and only once the
-   bar would otherwise have to wrap. */
-@media (max-width: 1400px) {
+   bar would otherwise have to wrap.
+   1465, not 1400: with the type already tightened, the bar fits with the
+   words at 1470 and wraps at 1410, so a threshold of 1400 left every width
+   from 1401 to about 1465 on two rows. Measured, not guessed. */
+@media (max-width: 1465px) {
   .btn-label { display: none; }
 }
 /* Pan, zoom and scroll put a 1680 px window — a common laptop — about
    twenty pixels over. Close that by tightening the spacing, which nobody
    reads, rather than the type, which is the next band's job. */
-@media (max-width: 1760px) {
+/* 1770, not 1760: with the full spacing the bar needs about 1765 to fit, so
+   a threshold of 1760 left a few pixels either side of it on two rows. The
+   band is set clear of the boundary rather than on it. */
+@media (max-width: 1770px) {
   .toolbar { gap: 8px; padding: 8px 10px; }
   .toolbar-group { gap: 5px; }
   /* The Sync button carries a count now ("Sync 1/3"), which is worth the
@@ -545,8 +551,13 @@ select, input[type="number"] {
      band's job. */
   .toolbar .icon-btn { padding: 6px 8px; }
 }
-/* Tighten the controls before the toolbar has to wrap. */
-@media (max-width: 1520px) {
+/* Tighten the controls before the toolbar has to wrap.
+   1679, not 1520: without this band the bar needs 1680 to fit with the
+   panel-toggle words, so a threshold of 1520 left 1521 to 1679 — 1536 among
+   them, which is as common a laptop width as there is — on two rows. 1680
+   itself fits without the smaller type, so the band stops just short of it
+   and that window keeps the type it has always had. */
+@media (max-width: 1679px) {
   .toolbar { gap: 7px; padding: 8px 10px; }
   .toolbar-group { gap: 4px; }
   .toolbar .seg-btn { padding: 5px 7px; font-size: 11px; }
@@ -669,3 +680,34 @@ select:disabled, .primary-btn:disabled {
 .empty-title { font-size: 15px; font-weight: 600; color: var(--text); }
 .empty-actions { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; justify-content: center; }
 .empty-note { max-width: 420px; line-height: 1.6; text-align: center; }
+
+/* ---- Report signing ------------------------------------------------- */
+.report-sign {
+  margin-top: 10px; padding: 8px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: rgba(255,255,255,0.02);
+}
+.report-rev { font-size: 10.5px; color: var(--text-muted); }
+.report-sign input[type="text"] { flex: 1 1 auto; min-width: 0; }
+/* The advisor. A warning that looks like every other line of the panel is
+   one the reader stops seeing, so warnings carry the danger colour and
+   notes stay quiet. */
+.report-advice { margin: 6px 0; font-size: 11.5px; line-height: 1.45; }
+.report-advice ul { margin: 2px 0 0; padding-left: 18px; }
+.report-advice li { margin-bottom: 3px; }
+.report-advice .adv-warn { color: #ffdada; }
+.report-advice .adv-note { color: var(--text-muted); }
+.report-advice .adv-head { font-weight: 600; }
+.report-advice .adv-detail { display: block; color: var(--text-muted); font-size: 10.5px; }
+.report-advice.armed { border-left: 2px solid var(--danger); padding-left: 8px; }
+#reportVersions { margin-top: 6px; }
+#reportVersions .meta-row { cursor: default; }
+.rev-view {
+  background: transparent; border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text); font: inherit; font-size: 10.5px; padding: 1px 6px;
+  cursor: pointer;
+}
+.rev-view:hover { border-color: var(--accent); }
+.text-dialog {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  font: inherit; font-size: 11.5px; line-height: 1.5; color: var(--text);
+}

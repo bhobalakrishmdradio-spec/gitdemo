@@ -126,19 +126,66 @@ const pickSeries = async (page, needle) => page.evaluate((needle) => {
     text.indexOf('TECHNIQUE') < text.indexOf('FINDINGS') &&
     text.indexOf('FINDINGS') < text.indexOf('IMPRESSION'));
   check('key images are listed', /KEY IMAGES/.test(text) && /Axial slice/.test(text));
-  check('an unfinalised report says so', /\[Draft — not finalised\]/.test(text),
+  check('an unsigned report says so', /\[Draft — not signed\]/.test(text),
     text.split('\n').slice(-2).join(' | '));
 
-  console.log('\n8. Finalise locks it, reopening unlocks');
-  await page.click('#reportFinalBtn'); await page.waitForTimeout(500);
-  check('status reads Final', (await page.textContent('#reportStatus')).includes('Final'));
+  /* Signing is deliberately not a toggle. A signed report that can be put
+     back to a draft and edited, leaving no trace, is worse than an unsigned
+     one, because its signature means nothing. Changing it takes an
+     amendment, and the amendment keeps what it replaced. */
+  console.log('\n8. Signing locks it; only an amendment reopens it');
+  await page.fill('#reportSigner', 'Dr Test Reader');
+  await page.waitForTimeout(200);
+  // Warnings do not block, but they do take a second press. Press until it
+  // is signed, at most twice, so this check does not depend on how many
+  // things the advisor happens to find in this fixture's report.
+  await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
+  if (await page.evaluate(() => window.__ctConsole.state.report.status !== 'final')) {
+    await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
+  }
+  check('status reads Final · v1',
+    (await page.textContent('#reportStatus')).includes('Final · v1'),
+    await page.textContent('#reportStatus'));
+  check('it records who signed it',
+    (await page.evaluate(() => window.__ctConsole.state.report.signedBy)) === 'Dr Test Reader');
   check('the fields are read-only',
     await page.evaluate(() => document.getElementById('reportFindings').readOnly));
-  check('the button offers to reopen',
-    (await page.textContent('#reportFinalBtn')).includes('Reopen'));
+  check('the button offers an amendment, not a reopen',
+    /Amend/.test(await page.textContent('#reportFinalBtn')),
+    await page.textContent('#reportFinalBtn'));
+  /* The text of a signed report must not be reachable through the textareas:
+     read-only in the DOM is a hint, not a guarantee. */
+  const tamper = await page.evaluate(() => {
+    const C = window.__ctConsole;
+    const was = C.state.report.findings;
+    document.getElementById('reportFindings').value = 'OVERWRITTEN';
+    C.readReportFields();
+    return { was: was, now: C.state.report.findings };
+  });
+  check('and a value forced into the textarea cannot overwrite signed text',
+    tamper.now === tamper.was, JSON.stringify(tamper.now).slice(0, 60));
+  await page.evaluate(() => window.__ctConsole.renderReport());
+  await page.waitForTimeout(200);
+
   await page.click('#reportFinalBtn'); await page.waitForTimeout(500);
-  check('reopening makes it editable again',
-    !(await page.evaluate(() => document.getElementById('reportFindings').readOnly)));
+  const amending = await page.evaluate(() => {
+    const C = window.__ctConsole;
+    return { status: C.state.report.status, revs: C.state.report.revisions.length,
+             rev: C.state.report.rev, by: C.state.report.signedBy,
+             editable: !document.getElementById('reportFindings').readOnly,
+             listed: document.getElementById('reportVersions').textContent };
+  });
+  check('amending makes it editable again', amending.editable, JSON.stringify(amending));
+  check('and keeps the signed revision', amending.revs === 1 && amending.rev === 1,
+    JSON.stringify(amending));
+  check('which is listed where it can be read', /v1/.test(amending.listed) &&
+    /Dr Test Reader/.test(amending.listed), amending.listed.slice(0, 80));
+  check('the amendment carries no signature of its own', !amending.by,
+    JSON.stringify(amending.by));
+  // Put it back, so the checks that follow see the report they expect.
+  await page.evaluate(() => window.__ctConsole.discardAmendment());
+  await page.waitForTimeout(300);
+  await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
 
   console.log('\n9. A draft survives a reload, and can be deleted');
   await page.reload({ waitUntil: 'networkidle' });
@@ -187,19 +234,25 @@ const pickSeries = async (page, needle) => page.evaluate((needle) => {
   check('annotations are left out', !/Arrow|Text/.test(findings));
 
   const before = findings;
+  await page.fill('#reportSigner', 'Dr Test Reader');
   await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
-  // A finalised report disables the button outright rather than accepting
-  // the click and refusing afterwards.
+  if (await page.evaluate(() => window.__ctConsole.state.report.status !== 'final')) {
+    await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
+  }
+  // A signed report disables the button outright rather than accepting the
+  // click and refusing afterwards.
   const sealed = await page.evaluate(() => ({
+    status: window.__ctConsole.state.report.status,
     disabled: document.getElementById('reportMeasureBtn').disabled,
     title: document.getElementById('reportMeasureBtn').title,
   }));
-  check('a finalised report disables the insert, with a reason',
-    sealed.disabled && /reopen/i.test(sealed.title), JSON.stringify(sealed));
+  check('a signed report disables the insert, with a reason',
+    sealed.status === 'final' && sealed.disabled && /amend/i.test(sealed.title),
+    JSON.stringify(sealed));
   check('and the findings are untouched',
     (await page.inputValue('#reportFindings')) === before);
   await page.click('#reportFinalBtn'); await page.waitForTimeout(400);
-  check('reopening enables it again',
+  check('amending enables it again',
     !(await page.evaluate(() => document.getElementById('reportMeasureBtn').disabled)));
 
   await page.evaluate(() => window.__ctConsole.clearMeasurements());

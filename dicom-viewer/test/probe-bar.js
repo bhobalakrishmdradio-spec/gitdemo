@@ -24,6 +24,15 @@ const SINGLE_ROW_FROM = 1100;
                    1470, 1520, 1540, 1600, 1640, 1679, 1680, 1700, 1760, 1761,
                    1765, 1770, 1771, 1780, 1800, 1920, 2560]) {
     const p = await b.newPage({ viewport: { width: w, height: 900 } });
+    // The viewer states what it is and is not, unprompted, the first time it is
+    // opened in a browser profile — and every Playwright run is a fresh profile.
+    // Declare it seen before any page script runs: while that dialog is up its
+    // backdrop covers the viewport, so the hit test below would report every
+    // button unreachable at every width, masking the layout problem it exists
+    // to catch.
+    await p.addInitScript(function () {
+      try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+    });
     await p.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
     const r = await p.evaluate(() => {
       const bar = document.querySelector('.toolbar');

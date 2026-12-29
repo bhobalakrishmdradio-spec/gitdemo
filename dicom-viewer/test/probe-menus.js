@@ -15,6 +15,15 @@ const MENUS = [
   for (const w of [1100, 1440, 1920]) {
     console.log(`\n--- ${w}px ---`);
     const p = await b.newPage({ viewport: { width: w, height: 900 } });
+    // The viewer states what it is and is not, unprompted, the first time it is
+    // opened in a browser profile — and every Playwright run is a fresh profile.
+    // Declare it seen before any page script runs: while that dialog is up its
+    // backdrop covers the viewport, so the hit test below would report every
+    // button unreachable at every width, masking the layout problem it exists
+    // to catch.
+    await p.addInitScript(function () {
+      try { localStorage.setItem('ctconsole.aboutSeen', '1'); } catch (e) { /* blocked */ }
+    });
     await p.goto('http://localhost:8412/index.html', { waitUntil: 'networkidle' });
     for (const [btn, menu] of MENUS) {
       await p.click('#' + btn);

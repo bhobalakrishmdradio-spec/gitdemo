@@ -46,8 +46,9 @@ middle-drag pan), scout/localizer navigation, the contextual Tools panel,
 the full set of grids, and the measurement and navigation shortcuts.
 
 Closed since the workstation sprint: the Patient-and-study summary panel, the
-Technique tag group, the scale bar, and the four 2D display tools — display
-colour maps, fit and 1:1 zoom, the magnifier and the 2D shutter; and on the security side, prototype-safe
+Technique tag group, the scale bar, the five 2D display tools — display
+colour maps, fit and 1:1 zoom, the magnifier, the 2D shutter and the sharpen /
+smooth filters — and report signing, amendment and version history; and on the security side, prototype-safe
 dictionaries for everything keyed by a header value, validation of stored
 measurements on the way in, and a stated reason for every file the viewer
 refuses.
@@ -59,21 +60,19 @@ The largest remaining gaps, in priority order:
 2. **P2 — No automatic growth or delta table across studies.** Two studies
    can be read side by side with their own measurements, but nothing
    computes the change for you.
-3. **P2 — No sharpen or smooth filter on a 2D pane** (IMG-13). The colour
-   maps and the loupe are in; a convolution over the displayed slab is not.
-4. **P2 — No hanging protocols, saved layouts, or a shortcut editor.**
-5. **P3 — No 3D pan, orientation cube, editable transfer-function curve, or
+3. **P2 — No hanging protocols, saved layouts, or a shortcut editor.**
+4. **P3 — No 3D pan, orientation cube, editable transfer-function curve, or
    surface/mesh rendering.**
-6. **P3 — No curved planar reconstruction or vessel analysis.** Asked for,
+5. **P3 — No curved planar reconstruction or vessel analysis.** Asked for,
    and the single largest remaining piece of work: a centreline, a
    straightened vessel, perpendicular cross-sections and diameter/stenosis
    measurement. Not started, and not worth starting half-done — an
    authoritative-looking stenosis percentage from an unvalidated centreline
    is the one output here that could change management while being wrong.
-7. **P3 — No lesion tracker or RECIST.** Measurements persist per series and
+6. **P3 — No lesion tracker or RECIST.** Measurements persist per series and
    two studies can be read side by side, but nothing collects a lesion list
    or computes the change.
-8. **Out of scope by design** — PACS retrieval, portals, peer review, AI
+7. **Out of scope by design** — PACS retrieval, portals, peer review, AI
    detection, fusion, anatomical segmentation, de-identification,
    multi-user workflow.
 
@@ -118,7 +117,7 @@ The largest remaining gaps, in priority order:
 | IMG-10 | Horizontal / vertical flip | Pass | Orient menu; letters update, annotations stay attached |
 | IMG-11 | Invert grayscale | Pass | Verified not to change HU or ROI statistics |
 | IMG-12 | Colour map / LUT | Pass | Hot iron, Cool and Rainbow beside greyscale, from **◐ Window → Colour map**. Display only: an ROI reads identically under every map, asserted rather than assumed. The pane names the map and the toolbar button marks it, so a screenshot cannot pass as greyscale. `browser-display.js` |
-| IMG-13 | Sharpen / smooth | **Missing** | — |
+| IMG-13 | Sharpen / smooth | Pass | Six display filters under **◐ Window → Display filter**: smooth (binomial), sharpen and strong sharpen (unsharp), Sobel magnitude and a signed Laplacian. Display only — an ROI reads identically under every one of them, asserted, and the slab every number is read from is never the filtered copy. Named in the pane and marked on the toolbar. The smoothing and sharpening kernels sum to 1 and the edge kernels to 0, asserted against the matrices themselves so the comment cannot drift from the maths. `filters-unit.js` (59 checks), `browser-display.js` |
 | IMG-14 | Shutter / crop | Pass | **3D**: a crop box with independent handles on each anatomical axis, named for the cut they make, plus Reset crop. `browser-crop.js`. **2D**: a per-pane rectangular shutter (`H`), held in plane coordinates rather than pane coordinates; display only, drawn into screenshots, cleared by a click or from Reset. Asserted to follow a pan, to survive scrolling and to be dropped when the pane is pointed at another plane; zoom, rotation and flip with a shutter up are verified by hand only. `browser-display.js` |
 | IMG-15 | Orientation labels / scale | Pass | R/L/A/P/H/F derived from Image Orientation and suppressed when no single letter is honest, plus four-corner overlays carrying patient, series, display and acquisition facts, plus a scale bar on every 2D pane — the longest round number of mm fitting a third of the pane, drawn only when Pixel Spacing (and, on a cut that crosses slices, slice spacing) makes the millimetre real. Checked against the distance tool, not against the formula that drew it. `browser-info.js` |
 | IMG-16 | Patient / image overlay toggle | **Missing** | Overlays always shown on large panes, hidden on small ones. Would not anonymise anything regardless |

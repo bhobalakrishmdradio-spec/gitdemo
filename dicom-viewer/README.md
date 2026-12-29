@@ -358,7 +358,7 @@ image is redrawn.
 
 ### 2D display tools
 
-Four things that change how a 2D pane looks and nothing about what it
+Five things that change how a 2D pane looks and nothing about what it
 reports. That division is the whole design: a reader who turns one of these
 on has to be able to trust that the numbers did not move with it, so every
 value this viewer states — the readout under the cursor, every ROI, every
@@ -426,6 +426,35 @@ the readout under the cursor still answers there. A click without a drag
 clears it, and so does **⤾ Reset → Clear the shutter**. It is drawn into
 screenshots, because an image you send out that is not the image you were
 looking at is a different problem.
+
+#### Sharpen and smooth
+
+**◐ Window → Display filter** offers smooth, sharpen, a stronger sharpen, and
+two edge views. Smoothing is a binomial (Gaussian-ish) 3×3 rather than a box
+mean, because a box mean's frequency response has negative lobes and can
+invert fine detail — "smooth" ought to be monotone. Sharpening is an unsharp
+mask: the identity minus a Laplacian. The edge views are a Sobel magnitude
+(how steep) and a signed Laplacian (which side of the edge).
+
+The smoothing and sharpening kernels sum to 1, so a uniform region comes back
+unchanged; the edge kernels sum to 0, so a flat region comes back empty. The
+test asserts those sums against the matrices themselves, so the claim in the
+comment cannot drift away from the arithmetic. Borders replicate rather than
+pad with zero: zero padding fabricates an air-to-tissue step around the whole
+image, which under sharpening is a bright rim on exactly the kind of margin a
+reader would be judging.
+
+Two caveats carried in the menu and in the status line. **Sharpening raises
+the apparent contrast of noise as readily as that of a real edge** — a 3×3
+Laplacian has most of its gain at the highest spatial frequency in the image,
+which on a thin slice is largely quantum noise, so a margin that appears only
+with sharpening on is not evidence of a margin. And the kernel works in pixel
+space, so on a 0.5 × 2.0 mm reformat it is anisotropic in the patient:
+directionality should not be read off an edge image of such a plane.
+
+The filtered array is marked as filtered and is handed only to the canvas.
+Everything the viewer reports is read from the unfiltered slab, so an ROI
+reads the same under every filter — asserted for all six.
 
 #### Colour maps
 

@@ -564,6 +564,86 @@ const COLOURNESS = (canvas) => {
     turned.status);
 
   /* =================================================================== */
+  console.log('\n9. A display filter changes the pixels and not the numbers');
+  /* The same contract as the colour maps, and the one that matters most for
+     this family: sharpening makes an image look like a better image, so the
+     reader has to be able to see that it is one — and no number may move. */
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.setInputFiles('#fileInput', dcm('phantom'));
+  await page.waitForFunction(() => window.__ctConsole && window.__ctConsole.state.volume,
+    null, { timeout: 60000 });
+  await page.waitForTimeout(1200);
+  await UI.pickLayout(page, 'axial'); await page.waitForTimeout(700);
+  const filters = await page.evaluate(async () => {
+    const C = window.__ctConsole, F = window.CTFilters;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const g = C.cellGeom(0);
+    const m = window.CTMeasure.createMeasurement('rect', 'axial', C.state.index.axial,
+      [{ x: g.slab.width * 0.3, y: g.slab.height * 0.3 },
+       { x: g.slab.width * 0.7, y: g.slab.height * 0.7 }],
+      { seriesUid: C.state.currentSeriesUID });
+    C.state.measurements = [m];
+    C.renderAll(); await wait(400);
+    const read = () => {
+      const gg = C.cellGeom(0);
+      return window.CTMeasure.evaluate(m, gg.slab, { calibrated: true,
+        spacingX: gg.slab.spacingX, spacingY: gg.slab.spacingY, unit: 'mm' }).primary;
+    };
+    /* A fingerprint of the rendered pixels, to show the filter did something. */
+    const painted = () => {
+      const c = C.cellEl(0).querySelector('.vp-canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 4 * 97) h = (h * 31 + d[i]) | 0;
+      return h;
+    };
+    const out = { order: F.ORDER.slice(), per: {} };
+    for (const k of F.ORDER) {
+      C.setDisplayFilter(k);
+      await wait(400);
+      out.per[k] = {
+        roi: read(), painted: painted(),
+        label: C.cellEl(0).querySelector('.vp-bl').textContent,
+        marked: document.getElementById('windowBtn').textContent.indexOf('✣') >= 0,
+        /* The slab every number is read from must never be the filtered one. */
+        geomFiltered: !!C.cellGeom(0).slab.filtered,
+      };
+    }
+    C.setDisplayFilter('none'); await wait(300);
+    out.unknownRefused = C.setDisplayFilter('constructor');
+    out.afterUnknown = C.state.displayFilter;
+    C.state.measurements = []; C.renderAll();
+    return out;
+  });
+  const kernels = filters.order.filter(k => k !== 'none');
+  check('a filter is offered for each kernel and for none',
+    filters.order.length >= 5 && filters.order[0] === 'none', filters.order.join(', '));
+  kernels.forEach(k => {
+    check('"' + k + '" really does change the rendered pixels',
+      filters.per[k].painted !== filters.per.none.painted,
+      filters.per[k].painted + ' vs ' + filters.per.none.painted);
+  });
+  /* The point of the whole section. */
+  const filterRois = filters.order.map(k => filters.per[k].roi);
+  check('the ROI reads exactly the same under every filter',
+    filterRois.every(v => v === filterRois[0]), filterRois.join(' | '));
+  check('and the slab the numbers come from is never the filtered one',
+    filters.order.every(k => filters.per[k].geomFiltered === false));
+  kernels.forEach(k => {
+    check('"' + k + '" is named in the pane',
+      /filter/i.test(filters.per[k].label), filters.per[k].label.replace(/\n/g, ' / '));
+  });
+  check('and the toolbar marks that a filter is on',
+    kernels.every(k => filters.per[k].marked === true) &&
+    filters.per.none.marked === false);
+  check('an unknown filter name is refused rather than blanking the pane',
+    filters.unknownRefused === false && filters.afterUnknown === 'none',
+    filters.afterUnknown);
+  await UI.pickWindow(page, 'reset'); await page.waitForTimeout(400);
+  check('"back to the study\'s own W/L" drops the filter too',
+    (await page.evaluate(() => window.__ctConsole.state.displayFilter)) === 'none');
+
+  /* =================================================================== */
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   console.log(fails ? `\n${fails} FAILED` : '\nAll 2D display checks passed.');

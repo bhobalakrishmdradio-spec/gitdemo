@@ -13,6 +13,7 @@
   var VR = window.CTVolumeRenderer;
   var MEAS = window.CTMeasure;
   var CODECS = window.CTCodecs;
+  var FILTERS = window.CTFilters;
   var REPORT = window.CTReport;
   var TPL = window.CTTemplates;
 
@@ -394,6 +395,7 @@
     windowWidth: 400,
     windowCenter: 40,
     colourMap: "grey",            // display only; see COLOUR_MAPS
+    displayFilter: "none",        // display only; see js/filters.js
     magnifier: 3,                 // loupe magnification, x the pane's scale
     loupe: null,                  // { cell, x, y, p } while the loupe is held
     windowPreset: null,         // which named preset the current W/L matches
@@ -2662,8 +2664,15 @@
     var index = cellIndex(cell);
     var slab = getPlaneData(cell.plane, index, vol, cellSeriesUid(cell));
     var win = cellWindow(cell);
+    /* A display filter applies to the pixels and to nothing else. `shown` is
+       the filtered copy that becomes the image; `slab` is what goes on
+       rec.geom below, and every measurement, the readout under the cursor,
+       every ROI statistic and the report read from that one. Assigning the
+       filtered array there would turn every number in this viewer into the
+       kernel's opinion. */
+    var shown = FILTERS.apply(slab, state.displayFilter);
     var img = windowToCanvas(
-      slab.data, slab.width, slab.height, win.ww, win.wc, state.invert, false,
+      shown.data, shown.width, shown.height, win.ww, win.wc, state.invert, false,
       state.colourMap
     );
 
@@ -5287,10 +5296,11 @@
       "WW " + Math.round(win.ww) + "  WL " + Math.round(win.wc) +
         (cell.wl ? " *" : "") + (state.invert ? "  [inv]" : ""),
       "Zoom " + Math.round(cell.view.zoom * 100) + "%",
-      // A colour map and a shutter both change what the image means at a
-      // glance, so neither is allowed to be silent — least of all in a
-      // screenshot, where the menu that set them is not in the picture.
+      // A colour map, a display filter and a shutter all change what the
+      // image means at a glance, so none of them is allowed to be silent.
       state.colourMap !== "grey" ? colourMapLabel(state.colourMap) : "",
+      FILTERS.isActive(state.displayFilter)
+        ? FILTERS.label(state.displayFilter) + " filter" : "",
       cell.shutter ? "shutter" : "",
       activeToolLabel(),
       state.boneCut ? "threshold mask ≥ " + state.boneThreshold + " HU" : "",
@@ -5851,7 +5861,9 @@
     }
     if (what === "colour" || what === "all") {
       if (state.colourMap !== "grey") did.push("colour map");
+      if (FILTERS.isActive(state.displayFilter)) did.push("display filter");
       state.colourMap = "grey";
+      state.displayFilter = "none";
       syncWindowControls();
     }
     if (what === "measurements" || what === "all") {
@@ -5884,6 +5896,26 @@
     return true;
   }
 
+  /**
+   * Choose a display filter.
+   *
+   * Named in the status line as well as the pane. A sharpened image looks
+   * like a better image, which is exactly why the reader has to be able to
+   * see that it is one — a margin that appears only with sharpening on is
+   * not evidence of a margin.
+   */
+  function setDisplayFilter(name) {
+    if (!FILTERS.has(name)) return false;
+    state.displayFilter = name;
+    renderAll();
+    syncWindowControls();
+    setStatus(FILTERS.isActive(name)
+      ? FILTERS.label(name) + " — display only. " + FILTERS.note(name) +
+        " Every measured value is read from the reconstructed slab."
+      : "No display filter.");
+    return true;
+  }
+
   /** Window/level back to what the study itself asks for. */
   function resetWindowToStudy() {
     var group = getCurrentGroup();
@@ -5892,6 +5924,7 @@
     state.windowCenter = inst ? wcOf(inst) : 40;
     state.invert = false;
     state.colourMap = "grey";
+    state.displayFilter = "none";
     state.cells.forEach(function (cell) { cell.wl = null; });
     syncWindowControls();
     updateWLInputs();
@@ -6190,16 +6223,20 @@
       else if (b.dataset.window === "reset") b.classList.remove("on");
       else if (b.dataset.window.indexOf("map:") === 0) {
         b.classList.toggle("on", b.dataset.window === "map:" + state.colourMap);
+      } else if (b.dataset.window.indexOf("filter:") === 0) {
+        b.classList.toggle("on", b.dataset.window === "filter:" + state.displayFilter);
       } else b.classList.toggle("on", b.dataset.window === active);
     });
     if (dom.windowBtn) {
       var name = active ? PRESETS[active].label : "Custom";
       var coloured = state.colourMap !== "grey";
+      var filtered = FILTERS.isActive(state.displayFilter);
       dom.windowBtn.textContent = "◐ " + name + (state.invert ? " ⁻" : "") +
-        (coloured ? " ◼" : "") + " ▾";
+        (coloured ? " ◼" : "") + (filtered ? " ✣" : "") + " ▾";
       dom.windowBtn.title = "Window " + Math.round(state.windowWidth) + " / " +
         Math.round(state.windowCenter) + (state.invert ? ", inverted" : "") +
         (coloured ? ", " + colourMapLabel(state.colourMap) : "") +
+        (filtered ? ", " + FILTERS.label(state.displayFilter) + " filter" : "") +
         " — click to change";
     }
   }
@@ -6847,6 +6884,8 @@
         resetWindowToStudy();
       } else if (what.indexOf("map:") === 0) {
         setColourMap(what.slice(4));
+      } else if (what.indexOf("filter:") === 0) {
+        setDisplayFilter(what.slice(7));
       } else {
         applyPreset(what);
       }
@@ -9016,6 +9055,7 @@
     skipSummary: skipSummary,
     renderStudyInfo: renderStudyInfo,
     setColourMap: setColourMap,
+    setDisplayFilter: setDisplayFilter,
     colourMapLabel: colourMapLabel,
     COLOUR_MAPS: COLOUR_MAPS,
     zoomToFit: zoomToFit,

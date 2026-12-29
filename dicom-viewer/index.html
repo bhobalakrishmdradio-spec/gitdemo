@@ -499,8 +499,17 @@
     <button data-window="map:hot">Hot iron<span>black · red · orange · white</span></button>
     <button data-window="map:cool">Cool<span>black · blue · cyan · white</span></button>
     <button data-window="map:rainbow">Rainbow<span>separates a narrow band — and invents contrast</span></button>
-    <div class="menu-note">A colour map is display only. Every value this viewer
-      reports is read from the image data, never from the colour on screen.
+    <div class="menu-head">Display filter</div>
+    <button data-window="filter:none" class="on">Original<span>report from this one</span></button>
+    <button data-window="filter:smooth">Smooth<span>suppresses noise and fine detail together</span></button>
+    <button data-window="filter:sharpen">Sharpen<span>raises the contrast of noise as readily as of an edge</span></button>
+    <button data-window="filter:sharpenStrong">Sharpen (strong)<span>the same, including diagonals</span></button>
+    <button data-window="filter:edge">Edge (Sobel)<span>a rate of change, not Hounsfield Units</span></button>
+    <button data-window="filter:laplacian">Edge (Laplacian)<span>signed: which side of the edge</span></button>
+    <div class="menu-note">A colour map or a display filter changes how the image
+      looks, not what it reports. Every value this viewer
+      reports is read from the reconstructed slab, never from the colour or the
+      filtered pixels on screen.
       The pane names the map so a screenshot cannot be mistaken for greyscale.</div>
     <div class="menu-head">Back to the start</div>
     <button data-window="reset">Back to the study's own W/L<span>from the DICOM header, greyscale, not inverted</span></button>
@@ -622,6 +631,7 @@
   <script src="js/vendor/dicomParser.min.js"></script>
   <script src="js/codecs.js"></script>
   <script src="js/volume.js"></script>
+  <script src="js/filters.js"></script>
   <script src="js/measure.js"></script>
   <script src="js/templates.js"></script>
   <script src="js/report.js"></script>

@@ -7,6 +7,11 @@ holds it. Rows still carrying their original status were not re-run for this
 pass, so treat an unchanged **Missing** as "was missing at `cd8bbdd` and has
 not been built since" rather than as a fresh observation.
 
+Rows have been changed in several passes since, as work landed. A row closed
+after 29 September names the suite that holds it and was checked against the
+running application at the time it was changed; a row's status therefore says
+when it was last looked at, not that every row was looked at together.
+
 ## How to read this
 
 Every row was checked against the running application, not against the
@@ -72,7 +77,12 @@ The largest remaining gaps, in priority order:
    measurement. Not started, and not worth starting half-done — an
    authoritative-looking stenosis percentage from an unvalidated centreline
    is the one output here that could change management while being wrong.
-6. **P3 — No lesion tracker or RECIST.** Measurements persist per series and
+6. **P3 — The lesion tracker states change, not response.** It groups
+   measurements the reader has put together and reports the delta, the
+   percentage and a doubling time; it applies no RECIST rule, selects no
+   target lesions and prints no response category, and the word "RECIST"
+   appears nowhere in the module by design — two tests enforce that.
+   Measurements persist per series and
    two studies can be read side by side, but nothing collects a lesion list
    or computes the change.
 7. **Out of scope by design** — PACS retrieval, portals, peer review, AI
@@ -214,7 +224,7 @@ The largest remaining gaps, in priority order:
 | CMP-07 | Link window/level | Pass | **🔗 Sync → Window/level**, off by default: a pane bound to another series uses that series' own Window Width/Center from its header, so a lung window can sit beside a soft-tissue one. Linked, it follows the toolbar. `browser-reading.js` |
 | CMP-08 | Link / unlink selection | Partial | Three independent link switches (position, zoom/pan, window) plus per-pane pinning, and the button shows how many are on. Still no per-pane link membership |
 | CMP-09 | Cross-reference cursor | Pass | The crosshair links planes within a volume; the focus point links them **across studies**, placing a series acquired in another orientation exactly, and matching by slice level only where a series carries no Image Position / Orientation (Patient) and saying so when they were not. `browser-focus.js` asserts the same-orientation case, the slice-only case, and that the gap it reports is the real distance |
-| CMP-10 | Compare measurements over time | Partial | Measurements now persist per series and both studies can be open side by side, so the two numbers can be read together. **No automatic delta or growth table** |
+| CMP-10 | Compare measurements over time | Pass | Measurements persist per series, both studies open side by side, and the Lesions panel states the delta, the percentage, the interval and the growth table, which inserts into Findings. Filed per patient, by the same Patient ID rule Compare uses for priors (`js/tracker.js`) |
 | CMP-11 | Exit comparison | Pass | Set the pane back to "Current series" |
 | CMP-12 | Registration status | Pass | Alignment is by stated position only; a level outside the other study is labelled "off by N mm — outside this series" |
 
@@ -233,7 +243,7 @@ The largest remaining gaps, in priority order:
 | VOL-09 | Sculpt / cut / undo | Pass | Spherical brush in mm, per-stroke undo, clear-all; verified the stored voxel keeps its value |
 | VOL-10 | Surface / mesh rendering | **Missing** | — |
 | VOL-11 | Segmentation tools | Partial | A Hounsfield threshold mask and a hand brush, in their own **Segmentation** workflow rather than under Measure, both reversible and neither altering the stored pixels. Named as a threshold rather than as bone removal, because it makes no anatomical judgement. Not anatomical segmentation |
-| VOL-12 | Lesion tracking | **Missing** | — |
+| VOL-12 | Lesion tracking | Partial | Measurements are grouped into a named lesion by the reader and the change between them is stated — absolute, percentage against the earlier value, interval in days, and a doubling time carrying the assumption it rests on. Mixed units block the comparison; mixed planes and tools are flagged per row. **The reader does the matching: nothing here matches anatomy between studies, and no response category is printed** (`js/tracker.js`, `tracker-unit.js`) |
 | VOL-13 | Vessel analysis | **Missing** | — |
 | VOL-14 | 3D distance / volume measurement | **Missing** | Measurements are 2D on a plane |
 | VOL-15–16 | Fusion | **Missing** | — |
@@ -250,7 +260,7 @@ The largest remaining gaps, in priority order:
 | REP-04 | History / technique / findings / impression | Pass | Saved and exported in reading order |
 | REP-05 | Templates | Pass | 19 CT and MRI templates, 13 of them imported verbatim from mdvthu/report-templates (Apache-2.0) and checked word for word by `template-fidelity.js`. Confirms before replacing existing text; leaves clinical history alone; unfilled `[placeholders]` are counted and block finalising |
 | REP-06 | Structured report forms | **Missing** | — |
-| REP-07–11 | Bold / fonts / alignment / lists / tables | **Missing** | Plain text only |
+| REP-07–11 | Bold / fonts / alignment / lists / tables | Partial | The editor is plain text and the `.txt` export is plain text. The PDF lays that text out — Helvetica and Helvetica-Bold at set sizes, headings, a header and footer, and a two-column header table — but none of it is rich text the reader controls: there is no bold button, and no list or table markup in the editor |
 | REP-12 | Copy / paste | Pass | Plain textarea, so no hidden formatting |
 | REP-13 | Undo / redo | Pass | Native textarea history, independent of the image tools |
 | REP-14 | Find / replace / spell check | Partial | Browser spell-check only |
@@ -260,7 +270,7 @@ The largest remaining gaps, in priority order:
 | REP-19 | Insert measurements | Pass | Appends every evaluable measurement to Findings with its plane, slice and series, under a heading; the reader's own text is kept. Measurements on cuts no pane is showing are named as such rather than guessed at |
 | REP-20 | Save draft | Pass | Autosaves; status line shows the save time |
 | REP-21 | Autosave / recovery | Pass | Survives a reload; also flushed on page unload |
-| REP-22 | Preview / print / PDF | Partial | Copy to clipboard and download `.txt`. **No PDF or print layout** |
+| REP-22 | Preview / print / PDF | Pass | Copy to clipboard, download `.txt`, and **Download PDF** — a laid-out document with a running header, pagination, the status band, the attribution block and embedded key images, built here with no library (`js/pdfwriter.js`, `pdf-unit.js`, verified by pypdf and poppler). No print dialog; the PDF is the print layout |
 | REP-23 | Digital signature | Partial | A typed attribution, not a signature. **Reported by** plus **Sign report** records a name on this device, locks the text and numbers the revision; nothing verifies who typed it and nothing is signed cryptographically, and the panel and the exported text both say so in those words. Anyone who can open this browser profile can edit the stored record. `report-unit.js`, `browser-report.js` |
 | REP-24 | Finalize / lock | Pass | Signing makes every section read-only and disables the template picker, *Capture pane*, *Insert measurements* and the key-image remove button with a stated reason, rather than accepting a click and doing nothing; a value forced into a textarea cannot overwrite signed text either. Reopening is explicit and goes through an amendment. `browser-report.js` |
 | REP-25 | Amendment / addendum | Pass | **Amend report** reopens a signed report, putting the signed revision into the history first and clearing the live signature, so an amendment is never shown as signed by whoever signed the version before it. **Discard amendment** restores the signed text, revision, name and time exactly, and drops anything attached during the amendment. An amendment supersedes rather than appends: there is no separate addendum object. `report-unit.js`, `browser-report.js` |

@@ -9,6 +9,15 @@ never leaves your device.
 intended for primary diagnostic interpretation — always rely on a
 radiologist's report and your official imaging system for clinical decisions.
 
+The viewer says the same thing in its own words, at more length, under
+**⋯ More → What this viewer is and is not**: what it is for, that it is not
+cleared, certified or registered as a medical device in any jurisdiction,
+what it is specifically not validated for, and that reports live in one
+browser profile on one device and are not backed up. It is shown unprompted
+the first time the viewer is opened in a browser profile, and stays shown
+until it is dismissed; a line of it travels at the foot of every exported
+report.
+
 ## Features
 
 ### Viewing
@@ -911,7 +920,7 @@ row and that assertion is what caught it.
 | **⇄ Compare** | This patient's prior scan, beside the current one. Right-click to choose which |
 | **⇕ Stack ▾** / **🔗 Sync ▾** | Slices between repeated panes; and what is linked across panes bound to different series. Two separate controls: they do unrelated jobs |
 | **⟳ ▾** | Rotate and flip the active pane |
-| **⋯ More ▾** | Fit and 1:1 zoom, the magnifier and the shutter, value readout, show/hide markers, go to focus, PNG export, patient and study data, the DICOM tags, the shortcut list |
+| **⋯ More ▾** | Fit and 1:1 zoom, the magnifier and the shutter, value readout, show/hide markers, go to focus, PNG export, patient and study data, the DICOM tags, the shortcut list, and what this viewer is and is not |
 | **⤾ Reset ▾** | The reset options below |
 
 Each button names what it is holding — the layout button reads `▦ 2×2`, the
@@ -938,11 +947,12 @@ several seconds after every load, reset and refusal. With pointer events on
 it silently swallowed clicks on a patch of image about 150 by 40 pixels — a
 reader placing the second point of a distance there lost it, with the
 half-drawn measurement still waiting for a click that had already happened.
-It takes no pointer events now, and `browser-hu.js` §9c asserts that a press
-at the centre of a visible toast reaches the canvas underneath, for the toast
-and requires the four-corner overlays to declare no pointer events, which is
-a weaker check than a press and is all that one is. It was found by a scale-bar test
-whose timing happened to put a click under a toast — not by reading the CSS.
+It takes no pointer events now, and `browser-hu.js` §9c requires the element
+at the centre of a visible toast to be the canvas underneath it. The
+four-corner overlays get the weaker check of the two — that they declare no
+pointer events — and that is all that one is. It was found by a scale-bar
+test whose timing happened to put a click under a toast, not by reading the
+CSS.
 
 **⋯ More** is two columns, each holding whole groups. One column ran off the
 bottom of a 1000 px window as soon as the zoom and view-tool entries were
@@ -964,7 +974,7 @@ python3 test/fixtures/make_phantom.py        # and the other make_*.py
 node test/run.js
 ```
 
-37 suites: five in Node for the arithmetic, thirty in a browser for
+42 suites: nine in Node for the arithmetic, thirty-one in a browser for
 the behaviour, and two probes for the chrome. `test/README.md` says what each
 fixture pins down and what you need installed. The fixtures are generated,
 not committed — a checkout builds them in a minute.
@@ -983,7 +993,11 @@ dicom-viewer/
   js/app.js                     # Parsing, UI, pane grid, MPR viewports, interaction
   js/codecs.js                  # RLE and JPEG Lossless pixel decoders
   js/volume.js                  # Volume build, orthogonal + oblique reslicing, slab/MIP, bone mask
+  js/filters.js                 # Smooth, sharpen and edge kernels, display only
+  js/localise.js                # Dates, ages, numbers, and the intended-use text
   js/measure.js                 # Distance / angle / ROI math and calibration
+  js/pdfwriter.js               # The report as a PDF, with its own PNG decoder
+  js/tracker.js                 # Lesions followed across a patient's studies
   js/report.js                  # Report drafts, signing, amendments, key images, storage
   js/templates.js               # CT and MRI report templates
   js/vr.js                      # WebGL2 raymarching volume renderer
@@ -1079,7 +1093,7 @@ RLE fixtures come from pydicom's own encoder.
 All parsing, reconstruction and rendering happens locally in your browser. No
 image data, metadata, or files are sent to any server — this page makes no
 network requests once loaded, and loads nothing from a third-party origin:
-every script and stylesheet is served from the same directory as the page,
+every script and stylesheet is served from this checkout, not from a third-party origin,
 including the DICOM parser.
 
 `test/browser-security.js` asserts part of that rather than taking it on
@@ -1240,6 +1254,161 @@ gets saved is what you checked.
 **None of this is de-identification.** It covers what you tell it to cover
 in the one image you are saving. The DICOM files are untouched, the header
 is untouched, and a screenshot is still the patient's imaging.
+
+## Signing, amendment and the revision history
+
+A report is signed by typing a name into **Reported by** and pressing **Sign
+report**. Be plain about what that is: a name typed on this device, stored in
+this browser beside the text. It is an **attribution, not a verified
+electronic signature** — nothing checks who typed it, nothing is signed
+cryptographically, and anyone who can open this browser profile can edit the
+stored record. The exported text and the PDF both say so in as many words,
+because the export is what leaves the building and gets read by someone who
+never saw the viewer.
+
+What signing does buy is worth having anyway: **the text locks**. All five
+sections go read-only, and the template picker, *+ Capture pane*,
+*＋ Insert measurements* and the key-image remove button are disabled with
+the reason on them rather than accepting a click and refusing afterwards. A
+signed report that can be edited silently is worse than an unsigned one,
+because its signature means nothing.
+
+The name is remembered in this browser, so it is typed once rather than once
+per study. That is a convenience and not an identity: it is the same
+`localStorage` the draft is in. Signing is refused, with the reason, on a
+report with nothing in it and on an empty name — an attribution with no name
+in it is worse than none, because it looks like one. A name longer than 120
+characters is cut rather than rejected: losing the end of a long title is
+better than losing the signature.
+
+**Amendment.** **Amend report** reopens a signed report for editing. The
+revision that was signed goes into the history first, so the wording that was
+issued stays readable beside the wording replacing it — that is the whole
+point of an amendment: whoever acted on v1 needs to be able to see what v1
+said. The amendment carries no signature of its own until it is signed, since
+the previous one belongs to the revision now in the history. **Discard
+amendment** puts back exactly what was signed: the text, the revision number,
+the name, the time, and the key images and credits as they stood, dropping
+anything attached while amending. The escape hatch has to return the document
+that was issued, not a hybrid of it.
+
+**The history** is listed under *Superseded revisions*, newest first, each
+with a **Read** button that shows that revision as plain text. The panel's
+status line says which state the report is in — `Draft — not signed`,
+`Final · v1`, `Amended · v2`, or `Amendment in progress · v1 is the last
+signed`. "Amended" is not a fourth state: it is a signed report whose history
+is not empty, which is the same thing and cannot drift out of step with it. At
+most 20 superseded revisions are kept, and when that bites the panel says so
+rather than quietly losing the oldest.
+
+This history is **not an audit trail** and must not be described as one. It
+lives in the same `localStorage` record as the draft, so **deleting the draft
+deletes the history with it**, and anything running on this origin can rewrite
+it. What it is is a record of what the reader did, useful to the reader who
+did it.
+
+Nothing coming back out of storage is trusted. A record claiming to be signed
+with no revision number or no name loads as an unsigned draft rather than
+printing an attribution with nothing behind it; junk in the history is dropped
+and the real revisions kept; and a record written before any of this existed
+still loads, as the unsigned draft it was. The two signed states are asked for
+different evidence, which matters: a `final` record must carry a revision
+number **and** a name, while an `amending` one must not be required to carry a
+name, because reopening a report deliberately clears it. Requiring one demoted
+every amendment the moment it was read back — the revision counter reset to
+zero, *Discard amendment* vanished, and signing again issued a second document
+also called v1.
+
+**A second tab cannot erase a signed report.** Two tabs is not an exotic case
+for one reader — a prior opened beside a current study is two tabs — and a tab
+opened *before* a report was signed holds a blank bound to that study.
+Saving now reads storage back first, and a write that would discard a
+signature or a revision history, coming from a report carrying neither, is
+refused with a message saying so. The rule is deliberately narrow: it never
+merges, and amending, re-signing and discarding all still write.
+
+The exported text carries all of it: the status in brackets, `Reported by` and
+the time it was signed (ISO, with an explicit UTC offset, so a reader in
+another time zone cannot misread the order of events), the sentence saying the
+attribution is not a verified electronic signature, and an `AMENDMENT HISTORY`
+block listing what has been superseded. `test/report-unit.js` holds the state
+machine — every transition, including the ones that must be refused, and what
+a signed report survives — and `browser-report.js` checks that the buttons are
+wired to it and that signed text cannot be reached through the textareas.
+
+### The reporting advisor
+
+Under *Signing*, a short list of things worth a second look before the report
+is signed. It is a checklist, not a second opinion: none of it looks at the
+images, and the reader is the authority on their own report.
+
+It warns about:
+
+- **Unfilled placeholders** — how many of the templates' bracketed spans are
+  still there, with the first six named and the section each is in.
+- **Empty findings**, and **findings with no impression** — the impression is
+  the part most referrers read.
+- **A section still carrying the template's wording, character for
+  character.** Every template states normal findings by default, so an
+  unedited section reads as a normal study whether or not it is one. It is an
+  equality test rather than a guess, and it names the template the wording
+  came from, and how many others word that section the same.
+- **Findings and impression naming different sides** — only when each names
+  exactly one side and the two disagree, and only when neither says the study
+  covers both. "Bilateral pleural effusions, larger on the right" against
+  "Bilateral pleural effusions. Left basal atelectasis." is two correct
+  statements about a bilateral finding, and it used to warn: the commonest
+  chest and renal phrasing there is, and so the warning most likely to train
+  a reader to click through the one that mattered.
+- **A size quoted with no measurement behind it** — a number with units in
+  the findings *or the impression* while this study holds nothing measured.
+  Either it was measured and then deleted, or it was typed from somewhere
+  else. The count is of measurements in the study the report is bound to, not
+  of every measurement made this session, so a measurement on another patient
+  does not silence the check on this one.
+
+and notes, rather than warns, that no key images are attached, or that an
+amendment is in progress and signing it will issue the next revision.
+
+It warns; it never blocks. Signing with warnings outstanding is allowed — the
+reader is the authority — but it is not silent: the first press of **Sign
+report** shows the list and says that a second press will sign anyway, and the
+second one signs. A dialog would be dismissed without being read; a list that
+stays on screen can be worked through. The arming lapses after twenty seconds,
+so a press minutes later is not treated as the second half of a decision taken
+and forgotten — **and it belongs to what it armed on.** It records the study
+and a fingerprint of the text it was shown against, because a bare flag let a
+first press on one study be completed by a second press on another, and let a
+template inserted between the two presses be signed unread. That second case
+is the exact hazard this panel exists to warn about. On a report that is
+already signed the list is hidden: it cannot be signed again, and a list
+headed "before signing" would read as though the signature were in doubt.
+Amending brings it back.
+
+`test/report-unit.js` asserts each check in both directions — that it fires
+when it should and stays quiet when it should — because a checker that cries
+wolf is worse than no checker: it trains the reader to click through the one
+that mattered.
+
+### The report as a PDF
+
+**Download PDF** writes the report as a PDF, in the paper size the locale
+module names. It is built here, in about 1400 lines, with no library: the
+Helvetica widths are the Core 14 AFM values, and a PNG key image is decoded
+by a hand-written INFLATE so it renders rather than being refused. The
+honesty travels in the document rather than beside it — a status band before
+the report text, so "Amended · v2" is the first thing read; the
+not-a-verified-signature sentence; a line saying key images are downsampled,
+recompressed screenshots of the viewer and not diagnostic-quality originals;
+and a footer on every page.
+
+Two costs, stated because a PDF looks more official than it is. A PNG key
+image is embedded **uncompressed**, because there is a decompressor here and
+no compressor, so a 220 × 165 thumbnail costs about 109 kB instead of 12 kB —
+the normal case is JPEG, which goes in untouched. And a character outside
+WinAnsi is folded to its unaccented form or, failing that, drawn as a visible
+`?`, so a name can be **spelled wrong on the page**; that is part of why the
+header always prints the Patient ID beside the name.
 
 ## Report templates
 

@@ -23,6 +23,9 @@ python3 test/fixtures/make_burned.py
 python3 test/fixtures/make_followup.py
 python3 test/fixtures/make_hostile.py
 python3 test/fixtures/make_scout.py
+python3 test/fixtures/make_mixed.py
+python3 test/fixtures/make_nospacing.py
+python3 test/fixtures/make_single.py
 python3 test/fixtures/make_compressed_series.py
 python3 test/fixtures/make_codec_fixtures.py   # needs pylibjpeg-libjpeg
 
@@ -60,12 +63,15 @@ Each is built so that a wrong answer looks wrong, rather than plausible.
 
 | Directory | What it is | What it pins down |
 | --- | --- | --- |
-| `phantom` | 128³ CT, 1 mm isotropic, with a cylinder tilted 30° | An axial cut sees an ellipse; a cut squared to the cylinder must see a 36 mm circle. Ground truth for oblique MPR and for distance |
+| `phantom` | 128 × 128 × 96 CT, 1 mm isotropic, with a cylinder tilted 30° | An axial cut sees an ellipse; a cut squared to the cylinder must see a 36 mm circle. Ground truth for oblique MPR and for distance |
 | `series-prior` | A second CT of the same region, 1 mm slices starting at z = 6 mm | Linking by slice index lines up the wrong anatomy; linking by patient position must not. Its marker's radius is a function of z, so a mis-link is visible as the wrong size |
 | `series-mr` | MR with no Rescale Slope/Intercept, and a full MR technique header (TR 9000, TE 120, TI 2500, flip 150°, 1.5 T, ETL 17, SE/SK, FLAIR, 2D) | Nothing may be labelled HU; and the technique rows shown are the MR ones, with no CT parameter among them |
 | `series-mrstudy` | Four MR sequences in three acquisition planes, one marker at a known patient coordinate in all four | That each sequence is laid out as acquired, and that moving the crosshair puts every sequence on the same anatomy |
 | `series-echo` | Dual-echo MR | Echoes must not interleave into one stack |
 | `series-burned` | CT with the patient name written into the pixel data, in a known rectangle | That redaction destroys it rather than covering it |
+| `series-mixed` | Twelve CT slices, one of them a different matrix, each slice's disc carrying (100 + its own file number) HU | That the excluded slice shortens the volume without the tag panel naming the neighbouring image for every slice past the gap — the pixels on screen say which file is displayed |
+| `series-nospacing` | Eight CT slices stating no Pixel Spacing at all | That "mm" is never claimed on it: the ROI, the report and the scale bar all refuse the millimetre, per pane rather than per viewer, whatever else is loaded beside it |
+| `series-single` | A one-image series, with in-plane spacing but no stack | That opening it beside a volume does not wedge the viewer behind a "Reconstructing volume…" spinner, and that it says why there is no volume |
 | `series-followup` | One patient scanned three times with a lesion that grows 8 → 14 → 22 mm, each study at a different thickness and start, each with a useless scout series — plus a second patient scanned on the same dates | That Compare picks this patient's own prior and never the other patient's, picks the diagnostic series and not the scout, and lines the two up by position rather than slice number |
 | `series-raw`, `series-rle`, `series-jpegls` | The same pixels in three transfer syntaxes | Both decoders must return the raw values exactly |
 | `series-scout` | A CT with a **coronal** localizer (row +x, column −z) over 300 mm of z, bands burned in at known levels, and an axial series that fills only part of it. Carries a full technique and provenance header (kernel, kVp, mA, mAs, contrast agent, institution, referrer, station, protocol) | That an axial cut appears on the scout as a horizontal line at row (0 − z); a viewer that ignored Image Orientation would draw a vertical one. Also that a level outside the series is refused rather than clamped |
@@ -79,6 +85,10 @@ Each is built so that a wrong answer looks wrong, rather than plausible.
 | `oblique-test.js` | Trilinear sampling, Rodrigues rotation, frame orthonormality |
 | `codec-test.js` | RLE and JPEG-lossless decode, byte for byte |
 | `measure-unit.js` | Distance, angle, Cobb, areas and histograms on anisotropic pixels |
+| `report-unit.js` | The report's state machine — every transition, including the refused ones, and what a signed report survives: a reload mid-amendment, and a second tab holding a blank | 
+| `tracker-unit.js` | Lesion arithmetic: the change between two measurements, the doubling time, and the six cases where it is refused |
+| `pdf-unit.js` | The PDF: its xref offsets, stream lengths, text metrics, pagination, image embedding, and what the document says about itself |
+| `localise-unit.js` | Dates, ages, times, numbers, and the intended-use text |
 | `template-fidelity.js` | Every imported report template, word for word against its source |
 | `browser-regress.js` | The orthogonal workstation still behaves as it did |
 | `browser-oblique*.js` | Oblique reslicing, and measuring on an oblique cut |
@@ -95,7 +105,7 @@ Each is built so that a wrong answer looks wrong, rather than plausible.
 | `browser-worklist.js` | Study filtering, acquisition-dimension splitting |
 | `browser-annot.js` | Every annotation tool, editing, hiding, persistence |
 | `browser-focus.js` | The focus point across series, and what it refuses to claim |
-| `browser-templates.js` | Templates, placeholders, and the finalise guard |
+| `browser-templates.js` | Templates, placeholders, and the two-press guard before signing |
 | `browser-mrstudy.js` | MR sequence layout, crosshair across sequences, screenshots |
 | `browser-redact.js` | Redaction against real burned-in text; saving to a file |
 | `browser-compare-prior.js` | One-press comparison with a prior, and the patient it refuses to offer |
@@ -105,9 +115,10 @@ Each is built so that a wrong answer looks wrong, rather than plausible.
 | `browser-viewtools.js` | Zoom, pan and scroll as armed left-drag tools, and that the wheel and modifiers still work |
 | `browser-undo.js` | Undo and redo restore a measurement's numbers; the shortcut list matches the keys |
 | `browser-crop.js` | 3D cropping removes the voxels it says it does, one side at a time, and resets |
-| `browser-security.js` | Hostile DICOM text, untrusted stored reports and measurements, UIDs that are prototype property names, the reason given for a file it cannot read, and no network or eval anywhere |
+| `browser-security.js` | Hostile DICOM text, untrusted stored reports and measurements, UIDs that are prototype property names, the reason given for a file it cannot read, and that nothing is requested off-origin and no script or stylesheet comes from anywhere but this checkout |
 | `filters-unit.js` | The display filters' kernels, edge convention and the arithmetic, against hand-computed impulse and step responses |
 | `browser-display.js` | The 2D display tools — colour maps, 1:1 and fit, the shutter, the loupe — and that not one of them moves a number the viewer reports |
+| `browser-perseries.js` | What a pane says when it is not showing the current series: units, calibration and the tag panel resolved per series, and state that must not outlive what it describes |
 | `browser-info.js` | The Patient-and-study panel; that the Technique tags shown are the ones the file carries — CT parameters on a CT, MR parameters on an MR, nothing invented for either; and the scale bar, measured off the overlay canvas and cross-checked with the distance tool |
 | `browser-sweep.js` | Presses every control there is and fails on any error |
 | `probe-bar.js` | The toolbar stays one row and nothing is out of reach |

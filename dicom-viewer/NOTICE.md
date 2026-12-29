@@ -69,8 +69,9 @@ What did change:
 Every one of them states normal findings by default. That is what makes them
 quick and what makes them hazardous. The viewer therefore counts the author's
 unfilled placeholders — `[]`, `[T2|STIR]`, `[No PE]` and so on — shows them
-while you type, prints them in the exported text, and refuses to mark a
-report final while any remain without an explicit override.
+while you type, prints them in the exported text, and names them again
+when a report is signed: the first press lists what is outstanding, and only
+a second press signs anyway.
 
 **This is not a medical device and is not validated for diagnosis.** A
 template inserted and signed unread is a normal report on an abnormal study.

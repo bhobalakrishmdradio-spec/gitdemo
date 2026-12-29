@@ -55,8 +55,11 @@ refuses.
 
 The largest remaining gaps, in priority order:
 
-1. **P1 — Report output is plain text only.** No rich formatting, no PDF, no
-   signature, no amendment or version history.
+1. **P1 — Report output has no print layout.** A PDF export is in, with the
+   status band, the attribution and the key-image caveat carried in the
+   document itself; signing, amendment and a revision history are in too. But
+   the signature is a name typed on this device rather than a cryptographic
+   one, and the history is deleted with the draft.
 2. **P2 — No automatic growth or delta table across studies.** Two studies
    can be read side by side with their own measurements, but nothing
    computes the change for you.
@@ -139,7 +142,7 @@ The largest remaining gaps, in priority order:
 | MEA-07 | ROI area / perimeter | Pass | Area in mm² when calibrated, with the perimeter beside it in the same detail line. Exact on a rectangle (100 mm), a polygon (agrees with the rectangle) and a circle (2π·10 = 62.83 mm), on 0.5 × 2.0 mm pixels. `measure-unit.js`. Not asserted in a browser suite |
 | MEA-08 | Distance / ruler | Pass | Computed in physical space, so unequal row/column spacing is handled |
 | MEA-09 | Polyline length | Pass | Summed segments, Enter to finish |
-| MEA-10 | Angle | Pass | Three points, vertex second, computed in physical space. The angle maths is exercised through the Cobb check — 30.00° between two lines, and the same answer with one line reversed (`measure-unit.js`) — and the tool is armed and drawn in `browser-workstation.js`. There is no standalone right-angle assertion |
+| MEA-10 | Angle | Pass | Three points, vertex second, computed in physical space. The angle maths is exercised through the Cobb check — 30.00° between two lines, and the same answer with one line reversed (`measure-unit.js`) — and `browser-workstation.js` checks only that `A` arms the tool, and `browser-sweep.js` draws one without checking its value. There is no standalone right-angle assertion |
 | MEA-11 | Cobb angle | Pass | Two lines, four points; the acute angle between them. `measure-unit.js` |
 | MEA-12 | Manual calibration | **Missing** | Uncalibrated data is labelled as such rather than allowing an override |
 | MEA-13 | Arrow / text annotation | Pass | Arrow and typed caption; listed as annotations, never as measurements that measured nothing |
@@ -180,7 +183,7 @@ The largest remaining gaps, in priority order:
 | MPR-16 | Curved planar reconstruction | **Missing** | — |
 | MPR-17 | MPR cine / slab scrolling | Pass | Cine drives whichever plane the active pane shows |
 | MPR-18 | Save / export reconstructed view | Partial | PNG of the active pane with overlays. **Does not stamp that it is a derived plane** |
-| MPR-19 | Invalid / incomplete volume | Partial | Irregular spacing, changing orientation, tilted acquisition, missing positions and mismatched matrices are all detected and reported (`js/volume.js`), but **no fixture exercises any of the five** — they are verified by hand. A bad-geometry fixture is the gap |
+| MPR-19 | Invalid / incomplete volume | Partial | Irregular spacing, changing orientation, tilted acquisition, missing positions and mismatched matrices are all detected and reported (`js/volume.js`), but one of the five now has a fixture: `series-mixed` carries a slice of a different matrix and `browser-perseries.js` asserts the volume comes out a slice shorter than the series. The other four are verified by hand — they are verified by hand. A bad-geometry fixture is the gap |
 
 ## 5. Layout and hanging protocols
 
@@ -210,7 +213,7 @@ The largest remaining gaps, in priority order:
 | CMP-06 | Link zoom / pan | Pass | **🔗 Sync → Zoom and pan**, off by default. `browser-reading.js` |
 | CMP-07 | Link window/level | Pass | **🔗 Sync → Window/level**, off by default: a pane bound to another series uses that series' own Window Width/Center from its header, so a lung window can sit beside a soft-tissue one. Linked, it follows the toolbar. `browser-reading.js` |
 | CMP-08 | Link / unlink selection | Partial | Three independent link switches (position, zoom/pan, window) plus per-pane pinning, and the button shows how many are on. Still no per-pane link membership |
-| CMP-09 | Cross-reference cursor | Pass | The crosshair links planes within a volume; the focus point links them **across studies**, matching in-plane only where the two series were acquired in the same orientation and saying so when they were not. `browser-focus.js` asserts the same-orientation case, the slice-only case, and that the gap it reports is the real distance |
+| CMP-09 | Cross-reference cursor | Pass | The crosshair links planes within a volume; the focus point links them **across studies**, placing a series acquired in another orientation exactly, and matching by slice level only where a series carries no Image Position / Orientation (Patient) and saying so when they were not. `browser-focus.js` asserts the same-orientation case, the slice-only case, and that the gap it reports is the real distance |
 | CMP-10 | Compare measurements over time | Partial | Measurements now persist per series and both studies can be open side by side, so the two numbers can be read together. **No automatic delta or growth table** |
 | CMP-11 | Exit comparison | Pass | Set the pane back to "Current series" |
 | CMP-12 | Registration status | Pass | Alignment is by stated position only; a level outside the other study is labelled "off by N mm — outside this series" |
@@ -225,7 +228,7 @@ The largest remaining gaps, in priority order:
 | VOL-04 | Orientation cube / standard views | **Missing** | — |
 | VOL-05 | Bone / soft tissue / vessel presets | Pass | Bone VRT, Angiographic VRT, Muscle VRT, Soft Tissue, Lung, Skin; MR gets its own set |
 | VOL-06 | Opacity / transfer function | Partial | Opacity slider and preset choice. **No editable transfer-function curve** |
-| VOL-07 | Threshold | Pass | An explicit Hounsfield threshold mask, named as a threshold rather than as bone removal, and disclosed in the readout as `(threshold mask)`. Asserted through the oblique path: 900 HU of bone before, 40 HU after, the stored voxels hashing identically either way, and the bone back when it is switched off. `browser-oblique.js`, `browser-hu.js` |
+| VOL-07 | Threshold | Pass | An explicit Hounsfield threshold mask, named as a threshold rather than as bone removal, and disclosed in the readout as `(threshold mask)`. Asserted through the oblique path: the cut reaching above 850 HU with the mask off and below it with the mask on, the stored voxels hashing identically either way, and the bone back when it is switched off. `browser-oblique.js`, `browser-hu.js` |
 | VOL-08 | Clipping plane / crop box | Pass | Crop box with two independent handles per anatomical axis; cropping the ray rather than discarding samples, so the cut face is solid. Verified that cropping removes lit pixels, that opposite fifths of an axis are different pictures, and that the axial plane hashes identically before and after — over a 1-in-7 sample of its bytes plus its length, which is a sampled check and not byte for byte. `browser-crop.js` |
 | VOL-09 | Sculpt / cut / undo | Pass | Spherical brush in mm, per-stroke undo, clear-all; verified the stored voxel keeps its value |
 | VOL-10 | Surface / mesh rendering | **Missing** | — |
@@ -258,14 +261,14 @@ The largest remaining gaps, in priority order:
 | REP-20 | Save draft | Pass | Autosaves; status line shows the save time |
 | REP-21 | Autosave / recovery | Pass | Survives a reload; also flushed on page unload |
 | REP-22 | Preview / print / PDF | Partial | Copy to clipboard and download `.txt`. **No PDF or print layout** |
-| REP-23 | Digital signature | **Missing** | "Mark final" is a local lock, not a signature |
-| REP-24 | Finalize / lock | Pass | Fields become read-only and the template picker and capture buttons are disabled with a stated reason, rather than accepting a click and doing nothing; reopening is explicit |
-| REP-25 | Amendment / addendum | **Missing** | — |
-| REP-26 | Version history | **Missing** | Only the latest draft is kept |
+| REP-23 | Digital signature | Partial | A typed attribution, not a signature. **Reported by** plus **Sign report** records a name on this device, locks the text and numbers the revision; nothing verifies who typed it and nothing is signed cryptographically, and the panel and the exported text both say so in those words. Anyone who can open this browser profile can edit the stored record. `report-unit.js`, `browser-report.js` |
+| REP-24 | Finalize / lock | Pass | Signing makes every section read-only and disables the template picker, *Capture pane*, *Insert measurements* and the key-image remove button with a stated reason, rather than accepting a click and doing nothing; a value forced into a textarea cannot overwrite signed text either. Reopening is explicit and goes through an amendment. `browser-report.js` |
+| REP-25 | Amendment / addendum | Pass | **Amend report** reopens a signed report, putting the signed revision into the history first and clearing the live signature, so an amendment is never shown as signed by whoever signed the version before it. **Discard amendment** restores the signed text, revision, name and time exactly, and drops anything attached during the amendment. An amendment supersedes rather than appends: there is no separate addendum object. `report-unit.js`, `browser-report.js` |
+| REP-26 | Version history | Partial | Superseded revisions keep their wording, signer and time, are listed newest first and can be read one at a time; the exported text lists them under `AMENDMENT HISTORY`. Capped at 20 — disclosed in the panel when it bites — and held in the same `localStorage` record as the draft, so **deleting the draft deletes the history**, and anything on this origin can rewrite it. **Not an audit trail** |
 | REP-27 | Concurrent editing | N/A | Single user, single browser |
 | REP-28 | Report distribution | N/A | No network |
 | REP-29 | Unsaved changes on study switch | Pass | The draft is flushed to its own study before the new one loads |
-| REP-30 | Report status | Partial | Draft/Final shown in the panel. **Not surfaced in the series list** |
+| REP-30 | Report status | Partial | The panel reads `Draft — not signed`, `Final · v1`, `Amended · v2` or `Amendment in progress · v1 is the last signed`, and the exported text and the PDF's status band carry the same line. **Not surfaced in the series list** |
 
 ## 9. Export, metadata, and optional modules
 
@@ -288,10 +291,10 @@ The largest remaining gaps, in priority order:
 | Real DICOM input, not a mockup | **Pass** — real Part 10 parsing, including RLE and JPEG Lossless |
 | Patient / study / series / frame associations correct | **Pass** — grouped by Study and Series UID; duplicates by SOP UID rejected; echoes and time points split |
 | Geometry, orientation, spacing, units respected | **Pass** — irregular geometry detected; mm only when Pixel Spacing supports it |
-| Transformations do not change HU or measurements | **Partial** — asserted for window, invert, every display colour map, and the 2D shutter (an ROI in the blacked-out surround still reports the pixels underneath). Zoom, rotation and flip are verified by hand: the suite checks that measurements survive them, not that their values are unchanged |
+| Transformations do not change HU or measurements | **Partial** — asserted for window, invert, every display colour map, and the 2D shutter (an ROI in the blacked-out surround still reports the pixels underneath). Zoom, rotation and flip are verified by hand: the suite checks only that the measurements are still there afterwards, not that their values are unchanged, not that their values are unchanged |
 | Unsupported data fails visibly | **Pass** — unsupported transfer syntaxes named with a conversion command |
 | Switching panels or studies does not mix annotations or reports | **Pass** for reports and measurement anchoring |
-| Report drafts recover; finalization controlled | **Partial** — recovery yes; no versions, amendments or signature |
+| Report drafts recover; finalization controlled | **Partial** — recovery yes; signing locks the text, changing it afterwards takes an amendment that keeps the superseded wording, and the revision history travels in the exported report. A read-back guard stops a second tab's blank draft erasing a signed report. But the attribution is a name typed in this browser rather than a verified signature, and the history is deleted with the draft, so it is not an audit trail |
 | Output checked by reopening exported files | **Partial** — PNG and text verified by content, not by reopening |
 | Shared deployment authorizes every request | **N/A** — nothing is served |
 | Untrusted header text cannot execute | **Pass** — a study whose PatientName, PatientID, SeriesDescription, AccessionNumber, InstitutionName, Manufacturer and BodyPartExamined carry script payloads renders them literally; no markup parsed, no handler fired. `browser-security.js`, `test/fixtures/make_hostile.py` |
@@ -300,4 +303,4 @@ The largest remaining gaps, in priority order:
 | A file that cannot be read says why | **Pass** — reasons are recorded per file and grouped: *not a DICOM file (×2); the file is truncated or corrupt*. Translated only where the cause is unambiguous; an unsupported transfer syntax is passed through verbatim. `browser-security.js` §8 |
 | A failed save is visible | **Pass** — a report that cannot be written to storage says so in a toast and keeps `⚠ NOT SAVING` on the status line until a save succeeds |
 | No network, no third-party origin | **Pass** — asserted, not assumed. The absence of `eval` and the `Function` constructor is true of the source but is checked by reading it, not by a test |
-| Nothing drawn over the image takes a click from it | **Pass** — asserted with a press at the centre of a visible toast, and by requiring the four-corner overlays to declare no pointer events, which is the weaker of the two checks. The toast used to swallow clicks on a patch of image about 150×40 px for several seconds after every load. `browser-hu.js` §9c |
+| Nothing drawn over the image takes a click from it | **Pass** — asserted by requiring the element at the centre of a visible toast to be the canvas underneath it, and by requiring the four-corner overlays to declare no pointer events, which is the weaker of the two checks. The toast used to swallow clicks on a patch of image about 150×40 px for several seconds after every load. `browser-hu.js` §9c |

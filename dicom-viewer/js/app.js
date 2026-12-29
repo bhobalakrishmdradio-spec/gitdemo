@@ -14,6 +14,7 @@
   var MEAS = window.CTMeasure;
   var CODECS = window.CTCodecs;
   var FILTERS = window.CTFilters;
+  var TRACK = window.CTTracker;
   var LOC = window.CTLocale;
   var REPORT = window.CTReport;
   var TPL = window.CTTemplates;
@@ -404,6 +405,8 @@
     windowWidth: 400,
     windowCenter: 40,
     colourMap: "grey",            // display only; see COLOUR_MAPS
+    lesions: [],                  // followed lesions, per patient
+    lesionPatientKey: null,       // whose lesions those are
     displayFilter: "none",        // display only; see js/filters.js
     magnifier: 3,                 // loupe magnification, x the pane's scale
     loupe: null,                  // { cell, x, y, p } while the loupe is held
@@ -574,6 +577,8 @@
     dom.reportTemplate = byId("reportTemplate");
     dom.reportNote = byId("reportNote");
     dom.reportSigner = byId("reportSigner");
+    dom.lesionList = byId("lesionList");
+    dom.lesionNote = byId("lesionNote");
     dom.reportAdvice = byId("reportAdvice");
     dom.reportVersions = byId("reportVersions");
     dom.reportRev = byId("reportRev");
@@ -4476,6 +4481,8 @@
           " " + escapeHtml(sliceLabel(m)) + "</span>" +
         '<button class="measure-eye" data-eye="' + m.id + '" title="' +
         (m.hidden ? "Show" : "Hide") + '">' + (m.hidden ? "◌" : "◉") + "</button>" +
+        '<button class="measure-eye" data-track="' + m.id +
+          '" title="Add this measurement to a lesion">＋</button>' +
         '<button class="measure-del" data-del="' + m.id + '" title="Delete">×</button>' +
         "</div>";
     });
@@ -6300,12 +6307,147 @@
    * carried across.
    */
   function swapReportToStudy() {
+    swapLesionsToPatient();
     var uid = currentStudyUid();
     if (uid === state.reportStudyUid) return;
     flushReport();
     state.reportStudyUid = uid;
     state.report = REPORT.load(uid);
     renderReport();
+  }
+
+  /* ---------------------------------------------------------------------
+   * Lesions followed across a patient's studies
+   *
+   * A lesion is the one thing in this viewer that spans studies, so it is
+   * the one thing filed per patient: the report keys on the Study UID and
+   * measurements key on the Series UID, and either of those would split the
+   * single thing being followed into the pieces it is being followed
+   * across. The key is the viewer's existing patient identity, reused
+   * rather than reinvented, so the patient the tracker files under is by
+   * construction the same patient Compare offers priors for.
+   * ------------------------------------------------------------------- */
+  function swapLesionsToPatient() {
+    var key = patientKeyOf(getCurrentGroup());
+    if (key === state.lesionPatientKey) return;
+    flushLesions();
+    state.lesionPatientKey = key;
+    state.lesions = TRACK.load(key);
+    renderLesions();
+  }
+
+  function flushLesions() {
+    if (!state.lesionPatientKey) return;
+    if (TRACK.save(state.lesionPatientKey, state.lesions) === false) {
+      showToast("Lesions are NOT being saved — browser storage is full or " +
+        "blocked. Copy the growth table out now.", true);
+    }
+  }
+
+  /**
+   * Add one measurement to a lesion.
+   *
+   * Per measurement and per click, deliberately: putting a measurement into
+   * a lesion is the reader asserting that this is that lesion, and an
+   * assertion belongs on a deliberate press rather than on a mode that
+   * sweeps up whatever happens to be on screen.
+   */
+  function trackMeasurement(id) {
+    var m = measurementById(id);
+    if (!m) return;
+    if (!state.lesionPatientKey) {
+      return showToast("This study states no Patient ID or name, so there is " +
+        "nowhere to file a lesion.", true);
+    }
+    var slab = visibleSlabFor(m);
+    var cal = slab ? calibrationFor(m.plane, slab, m.seriesUid) : null;
+    var res = slab ? MEAS.evaluate(m, slab, cal) : null;
+    var group = state.seriesMap[m.seriesUid] || getCurrentGroup();
+    var obs = TRACK.observationFrom(m, res, cal && cal.unit, {
+      studyUid: group && group.studyUID,
+      // Taken from the measurement's own series, not from the study on
+      // screen: the whole point is that a prior pane's measurement belongs
+      // to the prior study.
+      studyDate: group && group.studyDate,
+      seriesDescription: seriesShortName(m.seriesUid),
+    });
+    if (!obs.ok) return showToast(obs.why, true);
+
+    var names = state.lesions.map(function (l) { return l.id + ": " + l.name; });
+    var into = state.lesions.length
+      ? window.prompt("Add this measurement to which lesion?\n\n" +
+          names.join("\n") + "\n\nType its number, or a new name.", "")
+      : window.prompt("Name this lesion", "");
+    if (into === null) return;
+    into = String(into).trim();
+    if (!into) return;
+
+    var lesion = /^\d+$/.test(into) ? TRACK.lesionById(state.lesions, Number(into)) : null;
+    if (!lesion) {
+      var made = TRACK.addLesion(state.lesions, into);
+      if (!made.ok) return showToast(made.why, true);
+      state.lesions = made.lesions;
+      lesion = made.lesion;
+    }
+    var added = TRACK.addObservation(state.lesions, lesion.id, obs.observation);
+    if (!added.ok) return showToast(added.why, true);
+    state.lesions = added.lesions;
+    flushLesions();
+    renderLesions();
+    showToast("Added to \"" + lesion.name + "\".");
+  }
+
+  /**
+   * The lesion list.
+   *
+   * Where a change cannot be computed the reason is shown in place of the
+   * number, never a dash a reader fills in from memory, and a doubling time
+   * never appears without the assumption it rests on.
+   */
+  function renderLesions() {
+    if (!dom.lesionList) return;
+    if (!state.lesions.length) {
+      dom.lesionList.innerHTML = '<p class="muted small">' +
+        (state.lesionPatientKey ? "No lesion is being followed."
+          : "No study loaded.") + "</p>";
+      if (dom.lesionNote) dom.lesionNote.textContent = "";
+      return;
+    }
+    var html = "";
+    TRACK.summariseAll(state.lesions).forEach(function (sum) {
+      html += metaSection(sum.name + "  \u00b7  " + sum.count + " observation" +
+        (sum.count === 1 ? "" : "s"));
+      sum.observations.forEach(function (o) {
+        html += metaRow(TRACK.formatDate(o.studyDate) || "undated",
+          o.value.toFixed(1) + " " + o.unit);
+      });
+      sum.blocked.forEach(function (b) { html += metaRow("No change", b.detail); });
+      sum.steps.forEach(function (st) {
+        html += metaRow("Change", (st.absolute >= 0 ? "+" : "") +
+          st.absolute.toFixed(1) + " " + sum.unit +
+          (st.percent === null ? "" : "  (" + (st.percent >= 0 ? "+" : "") +
+            st.percent.toFixed(1) + "%)") +
+          (st.days === null ? "" : "  over " + st.days + " days"));
+      });
+      if (sum.total) {
+        html += metaRow("Total", (sum.total.absolute >= 0 ? "+" : "") +
+          sum.total.absolute.toFixed(1) + " " + sum.unit + "  (" +
+          (sum.total.percent >= 0 ? "+" : "") + sum.total.percent.toFixed(1) + "%)");
+      }
+      if (sum.doubling && sum.doubling.ok) {
+        html += metaRow("Doubling time", Math.round(sum.doubling.days) + " days \u2014 " +
+          sum.doubling.assumption);
+      }
+      sum.flags.forEach(function (f) {
+        html += metaRow(f.level === "warn" ? "\u26a0" : "Note", f.what + ". " + f.detail);
+      });
+      html += '<div class="field-row">' +
+        '<button class="ghost-btn small" data-lesion-rename="' + sum.id + '">Rename</button>' +
+        '<button class="ghost-btn small danger" data-lesion-del="' + sum.id + '">Delete</button>' +
+        "</div>";
+    });
+    dom.lesionList.innerHTML = html;
+    if (dom.lesionNote) dom.lesionNote.textContent = TRACK.CAVEATS.join("  \u00b7  ");
   }
 
   /** Write the current draft back to its own study, never another. */
@@ -7127,11 +7269,77 @@
       e.stopPropagation();
     });
 
+    if (dom.lesionList) {
+      dom.lesionList.addEventListener("click", function (e) {
+        var ren = e.target.closest("[data-lesion-rename]");
+        if (ren) {
+          var id = parseInt(ren.dataset.lesionRename, 10);
+          var was = TRACK.lesionById(state.lesions, id);
+          var name = window.prompt("Rename this lesion", was ? was.name : "");
+          if (name === null) return;
+          var r = TRACK.renameLesion(state.lesions, id, name);
+          if (!r.ok) return showToast(r.why, true);
+          state.lesions = r.lesions;
+          flushLesions();
+          renderLesions();
+          return;
+        }
+        var del = e.target.closest("[data-lesion-del]");
+        if (del) {
+          var did = parseInt(del.dataset.lesionDel, 10);
+          var gone = TRACK.lesionById(state.lesions, did);
+          if (!gone) return;
+          if (!confirm("Stop following \"" + gone.name + "\"? Its observations go " +
+                       "with it; the measurements themselves stay.")) return;
+          var d = TRACK.deleteLesion(state.lesions, did);
+          if (!d.ok) return showToast(d.why, true);
+          state.lesions = d.lesions;
+          flushLesions();
+          renderLesions();
+        }
+      });
+    }
+    var lesionAdd = byId("lesionAddBtn");
+    if (lesionAdd) {
+      lesionAdd.addEventListener("click", function () {
+        if (!state.lesionPatientKey) {
+          return showToast("Open a study first — a lesion belongs to a patient.", true);
+        }
+        var name = window.prompt("Name this lesion", "");
+        if (name === null) return;
+        var r = TRACK.addLesion(state.lesions, name);
+        if (!r.ok) return showToast(r.why, true);
+        state.lesions = r.lesions;
+        flushLesions();
+        renderLesions();
+        showToast("Now press ＋ on a measurement to add it to \"" + r.lesion.name + "\".");
+      });
+    }
+    var lesionInsert = byId("lesionInsertBtn");
+    if (lesionInsert) {
+      lesionInsert.addEventListener("click", function () {
+        if (!state.reportStudyUid) return showToast("Open a study first.", true);
+        if (!state.lesions.length) return showToast("No lesion is being followed.", true);
+        if (REPORT.isLocked(state.report)) {
+          return showToast("This report is signed. Press Amend report to change it.", true);
+        }
+        readReportFields();
+        var table = TRACK.format(reportHeaderRows(), state.lesions);
+        state.report.findings = (state.report.findings || "").replace(/\s*$/, "") +
+          (state.report.findings ? "\n\n" : "") + table;
+        flushReport();
+        renderReport();
+        showToast("Growth table appended to Findings.");
+      });
+    }
+
     dom.measureList.addEventListener("click", function (e) {
       var del = e.target.closest("[data-del]");
       if (del) { deleteMeasurement(parseInt(del.dataset.del, 10)); return; }
       var eye = e.target.closest("[data-eye]");
       if (eye) { toggleMeasurementHidden(parseInt(eye.dataset.eye, 10)); return; }
+      var track = e.target.closest("[data-track]");
+      if (track) { trackMeasurement(parseInt(track.dataset.track, 10)); return; }
       var row = e.target.closest(".measure-row");
       if (!row) return;
       var rid = parseInt(row.dataset.id, 10);
@@ -9105,6 +9313,9 @@
     BUILD: BUILD,
     openAbout: openAbout,
     aboutSeen: aboutSeen,
+    renderLesions: renderLesions,
+    renderMeasurementList: renderMeasurementList,
+    trackMeasurement: trackMeasurement,
     setColourMap: setColourMap,
     setDisplayFilter: setDisplayFilter,
     colourMapLabel: colourMapLabel,

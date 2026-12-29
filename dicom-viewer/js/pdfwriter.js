@@ -351,10 +351,13 @@
    * the glyphs that will actually be drawn.
    */
   function wrapText(text, maxWidth, size, bold) {
-    var paragraphs = encodeWinAnsi(text).split("\n");
+    /* Split before encoding: encodeWinAnsi() turns every control character
+       into a space, newlines included, so splitting afterwards would find
+       nothing and a report typed as paragraphs would come out as one block. */
+    var paragraphs = String(text == null ? "" : text).split(/\r\n|[\r\n]/);
     var lines = [];
     for (var p = 0; p < paragraphs.length; p++) {
-      var words = paragraphs[p].split(/[ \t]+/);
+      var words = encodeWinAnsi(paragraphs[p]).split(/ +/);
       var line = "";
       for (var w = 0; w < words.length; w++) {
         var word = words[w];
@@ -1000,7 +1003,11 @@
     var bottomOfText = margin + FOOTER_SPACE;
 
     function newPage() {
-      page = { ops: [] };
+      /* `uses` is the names of the images this page actually draws. A page
+         could carry every image in its /Resources and still be valid, but
+         then anything that enumerates a document's images per page — pypdf
+         does — reports each one once per page. */
+      page = { ops: [], uses: [] };
       pages.push(page);
       y = topOfText;
     }

@@ -433,6 +433,23 @@
           </section>
 
           <section class="tool-section" data-ctx="measure">
+            <h4>Lesions</h4>
+            <div id="lesionList" class="meta-table">
+              <p class="muted small">No lesion is being followed.</p>
+            </div>
+            <div class="field-row">
+              <button class="ghost-btn" id="lesionAddBtn">＋ New lesion…</button>
+              <button class="ghost-btn" id="lesionInsertBtn">＋ Insert growth table</button>
+            </div>
+            <p class="hint-text" id="lesionNote"></p>
+            <p class="hint-text">Press <strong>＋</strong> on a measurement to add it
+              to a lesion. Grouping two measurements into one lesion is your
+              assertion that they are the same thing — nothing here matches anatomy
+              between studies. Lesions are kept per patient, in this browser, on this
+              device, and anyone who can open this browser profile can read them.</p>
+          </section>
+
+          <section class="tool-section" data-ctx="measure">
             <h4>ROI Histogram</h4>
             <canvas id="roiHistogram" class="roi-histogram" hidden></canvas>
             <p class="hint-text" id="histogramNote">Select a circle, ellipse, rectangle,
@@ -634,6 +651,7 @@
   <script src="js/volume.js"></script>
   <script src="js/localise.js"></script>
   <script src="js/filters.js"></script>
+  <script src="js/tracker.js"></script>
   <script src="js/measure.js"></script>
   <script src="js/templates.js"></script>
   <script src="js/report.js"></script>

@@ -93,7 +93,10 @@ const load = async (page, dir) => {
     return { tl: get('tl'), tr: get('tr'), bl: get('bl'), br: get('br') };
   });
   check('top left: who', /SCOUT/.test(corners.tl) && /SCT001/.test(corners.tl) &&
-    /47Y/.test(corners.tl) && /F/.test(corners.tl) && /2026/.test(corners.tl),
+    // "47 y", not the old "47Y": ages go through CTLocale.formatAge, which
+    // spaces and spells the unit because "018M" rendered as "18M" reads as
+    // eighteen minutes as readily as eighteen months.
+    /47 y/.test(corners.tl) && /F/.test(corners.tl) && /2026/.test(corners.tl),
     JSON.stringify(corners.tl));
   check('top right: which series, number, and where in it',
     /AX PORTAL VENOUS/.test(corners.tr) && /#2/.test(corners.tr) &&

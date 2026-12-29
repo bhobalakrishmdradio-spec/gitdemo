@@ -83,7 +83,8 @@ const ROWS = (sel) => {
     /SCOUT/.test(info['Name'] || ''), JSON.stringify(info['Name']));
   check('the ID is shown', info['ID'] === 'SCT001', info['ID']);
   check('age and sex are shown as the file states them',
-    /47Y/.test(info['Age / sex'] || '') && /F/.test(info['Age / sex'] || ''),
+    // See browser-workstation.js: ages are formatted, not zero-stripped.
+    /47 y/.test(info['Age / sex'] || '') && /F/.test(info['Age / sex'] || ''),
     info['Age / sex']);
   check('the study description is shown', info['Description'] === 'CT ABDOMEN',
     info['Description']);
